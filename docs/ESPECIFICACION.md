@@ -22,7 +22,7 @@ Todo esto sin servicios encendidos de forma permanente y sin romper la sincroniz
 | Pieza | Elección | Motivo |
 |---|---|---|
 | Lenguaje | Python 3 (el del sistema) | mangafire-dl, cbz-merge y cbz-cover ya son Python |
-| Dependencia | `mangafire-dl`, que ya trae `requests` | Se usa como librería, sin leer su salida de texto |
+| Dependencia | `mangafire-dl`, que trae `requests` y `gallery-dl` | Se usa como librería, sin leer su salida de texto; gallery-dl descarga las imágenes |
 | Resto | Librería estándar (`zipfile`, `xml.etree`, `tomllib`, `json`, `argparse`) | No hay que instalar nada más |
 | Aislamiento | Entorno virtual (`.venv`) | No mezcla paquetes con el Python del sistema ni con pipx |
 | Configuración | TOML | Se lee bien y admite comentarios |
