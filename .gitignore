@@ -1,0 +1,12 @@
+# Entorno virtual de Python (se crea en cada máquina, no se sube)
+.venv/
+
+# Cachés de Python
+__pycache__/
+*.pyc
+
+# Secretos: nunca al repositorio
+.env
+
+# Archivos temporales
+*.tmp
