@@ -39,6 +39,7 @@ class Analisis:
     ignorados_raros: list[float] = field(default_factory=list)
     sin_version_aceptable: list[float] = field(default_factory=list)
     mejoras: list[Mejora] = field(default_factory=list)
+    versiones: dict[float, list[Version]] = field(default_factory=dict)   # todas, por número
 
 
 def analizar(serie: Serie, estado: Estado, versiones: list[Version]) -> Analisis:
@@ -53,6 +54,7 @@ def analizar(serie: Serie, estado: Estado, versiones: list[Version]) -> Analisis
         elif v.numero not in a.ignorados_raros:
             a.ignorados_raros.append(v.numero)
     a.ignorados_raros.sort()
+    a.versiones = dict(por_numero)
     a.capitulos_por_idioma = {i: len(n) for i, n in sorted(por_idioma.items())}
     if por_numero:
         a.ultimo_fuente = max(por_numero)
@@ -84,6 +86,8 @@ def analizar(serie: Serie, estado: Estado, versiones: list[Version]) -> Analisis
     # Mejoras posibles (se informan; se aplicarán en la fase 5).
     if serie.perfil.mejorar:
         for texto, ficha in estado.capitulos(serie.clave).items():
+            if ficha.get("tomo") is not None:
+                continue        # dentro de un tomo: se mejora el tomo entero o nada (fase 5)
             numero = float(texto)
             actual = Version(numero, ficha["idioma"], ficha["oficial"],
                              ficha.get("fuente", ""), str(ficha.get("id_fuente", "")))

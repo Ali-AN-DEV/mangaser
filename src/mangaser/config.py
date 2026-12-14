@@ -18,6 +18,7 @@ from .seguimiento import SeguimientoError, interpretar
 
 RUTA_POR_DEFECTO = Path("~/.config/mangaser/series.toml").expanduser()
 DATOS_POR_DEFECTO = "~/.local/share/mangaser"
+PAPELERA_POR_DEFECTO = "~/papelera-homelab/mangaser"
 
 
 class ConfigError(Exception):
@@ -47,11 +48,12 @@ def desde_dict(datos: dict[str, Any]) -> Config:
     _solo_claves(datos, {"general", "perfiles", "serie"}, "el archivo")
 
     general = datos.get("general", {})
-    _solo_claves(general, {"biblioteca", "datos", "max_descargas"}, "[general]")
+    _solo_claves(general, {"biblioteca", "datos", "max_descargas", "papelera"}, "[general]")
     biblioteca = Path(_texto(general, "biblioteca", "[general]", obligatorio=True)).expanduser()
     if not biblioteca.is_absolute():
         raise ConfigError('[general]: "biblioteca" debe ser una ruta absoluta (/mnt/media/...)')
     datos_dir = Path(_texto(general, "datos", "[general]") or DATOS_POR_DEFECTO).expanduser()
+    papelera = Path(_texto(general, "papelera", "[general]") or PAPELERA_POR_DEFECTO).expanduser()
     max_descargas = general.get("max_descargas", 20)
     if not isinstance(max_descargas, int) or isinstance(max_descargas, bool) or max_descargas < 1:
         raise ConfigError('[general]: "max_descargas" debe ser un número entero ≥ 1')
@@ -73,6 +75,7 @@ def desde_dict(datos: dict[str, Any]) -> Config:
     return Config(
         biblioteca=biblioteca,
         datos=datos_dir,
+        papelera=papelera,
         max_descargas=max_descargas,
         perfiles=perfiles,
         series=series,

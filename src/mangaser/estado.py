@@ -66,6 +66,10 @@ class Estado:
         numeros = [float(n) for n in self.capitulos(clave)]
         return max(numeros) if numeros else None
 
+    def tomos(self, clave: str) -> dict[str, dict[str, Any]]:
+        """Tomos construidos por mangaser: {"7": {"capitulos": [...], "idioma": ..., ...}}."""
+        return self.serie(clave).get("tomos", {})
+
     def linea_base(self, clave: str) -> float | None:
         return self.serie(clave).get("linea_base")
 
@@ -79,6 +83,9 @@ class Estado:
 
     def registrar_capitulo(self, clave: str, texto_numero: str, ficha: dict[str, Any]) -> None:
         self._serie_editable(clave).setdefault("capitulos", {})[texto_numero] = ficha
+
+    def registrar_tomo(self, clave: str, tomo: int, ficha: dict[str, Any]) -> None:
+        self._serie_editable(clave).setdefault("tomos", {})[str(tomo)] = ficha
 
     def guardar(self) -> None:
         self.ruta.parent.mkdir(parents=True, exist_ok=True)

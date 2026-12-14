@@ -108,3 +108,57 @@ def ficha(mangadex_id: str) -> FichaMangaDex:
     respuesta.raise_for_status()
     datos = respuesta.json()
     return interpretar_busqueda({"data": [datos.get("data", {})]})[0]
+
+
+# -- portadas -----------------------------------------------------------------
+
+UPLOADS = "https://uploads.mangadex.org/covers"
+
+
+def interpretar_portadas(mangadex_id: str, datos: dict) -> dict[str, dict[str, str]]:
+    """{"7": {"ja": url, "en": url}, ...} a partir de GET /cover."""
+    portadas: dict[str, dict[str, str]] = {}
+    for item in datos.get("data", []):
+        atributos = item.get("attributes", {})
+        tomo, archivo = atributos.get("volume"), atributos.get("fileName")
+        if not tomo or not archivo:
+            continue
+        idioma = atributos.get("locale") or "?"
+        portadas.setdefault(str(tomo), {}).setdefault(idioma, f"{UPLOADS}/{mangadex_id}/{archivo}")
+    return portadas
+
+
+def portadas(mangadex_id: str) -> dict[str, dict[str, str]]:
+    todas: dict[str, dict[str, str]] = {}
+    desplazamiento = 0
+    while True:
+        respuesta = requests.get(
+            f"{API}/cover",
+            params={"manga[]": mangadex_id, "limit": 100, "offset": desplazamiento},
+            headers={"User-Agent": USER_AGENT},
+            timeout=30,
+        )
+        respuesta.raise_for_status()
+        datos = respuesta.json()
+        for tomo, por_idioma in interpretar_portadas(mangadex_id, datos).items():
+            for idioma, url in por_idioma.items():
+                todas.setdefault(tomo, {}).setdefault(idioma, url)
+        desplazamiento += 100
+        if desplazamiento >= datos.get("total", 0):
+            return todas
+
+
+def elegir_portada(portadas_serie: dict[str, dict[str, str]], tomo: int,
+                   idiomas: tuple[str, ...] = ("ja", "en")) -> str | None:
+    """La portada del tomo: primero la japonesa (la original), luego la inglesa, luego cualquiera."""
+    por_idioma = portadas_serie.get(str(tomo)) or portadas_serie.get(f"{tomo}.0") or {}
+    for idioma in idiomas:
+        if idioma in por_idioma:
+            return por_idioma[idioma]
+    return next(iter(por_idioma.values()), None)
+
+
+def descargar_imagen(url: str) -> bytes:
+    respuesta = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=60)
+    respuesta.raise_for_status()
+    return respuesta.content

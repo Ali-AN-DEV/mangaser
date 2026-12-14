@@ -25,7 +25,9 @@ from .ejecutor import ejecutar
 from .estado import Estado
 from .fuentes import Fuente, FuenteDesconocida, FuenteNoDisponible, para_url
 from .modelos import Config, Serie, formato_numero
+from .contexto import Contexto, cargar as cargar_contexto
 from .organizadores import planificar
+from .organizadores.volumenes import confirmados
 
 SALIDA_OK, SALIDA_CONFIG, SALIDA_FUENTE, SALIDA_FALLOS, SALIDA_OCUPADO = 0, 1, 3, 4, 5
 
@@ -45,6 +47,14 @@ def main(argv: list[str] | None = None) -> int:
     p_add.add_argument("--mangadex", help="ID de MangaDex, si la búsqueda automática se equivoca")
     p_add.add_argument("--carpeta", help="nombre de carpeta, si no quieres el propuesto")
     p_add.add_argument("--si", action="store_true", help="no preguntar: añadir directamente")
+    p_por = sub.add_parser("portada", help="poner o cambiar la portada de un CBZ (sustituye a cbz-cover)")
+    p_por.add_argument("archivo", type=Path, help="el CBZ")
+    grupo = p_por.add_mutually_exclusive_group(required=True)
+    grupo.add_argument("--pagina", type=int, help="mover esta página (1 = primera) al principio")
+    grupo.add_argument("--imagen", type=Path, help="usar esta imagen como portada")
+    grupo.add_argument("--mangadex", metavar="ID", help="portada de MangaDex (con --tomo)")
+    p_por.add_argument("--tomo", type=int, help="nº de tomo para --mangadex")
+    p_por.add_argument("--idioma", default="ja", help="idioma preferido de la portada de MangaDex (ja, en...)")
     sub.add_parser("list", help="series seguidas y cómo están configuradas (sin conexión)")
     p_check = sub.add_parser("check", help="qué hay en la fuente y qué haría (solo lectura)")
     p_check.add_argument("serie", nargs="?", help="solo esta serie")
@@ -53,6 +63,9 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--max", type=int, help="máximo de descargas en esta ejecución")
 
     args = parser.parse_args(argv)
+
+    if args.comando == "portada":           # no necesita configuración
+        return cmd_portada(args)
 
     try:
         config = cargar(args.config)
@@ -122,6 +135,35 @@ def cmd_add(config: Config, ruta: Path, args) -> int:
     return SALIDA_OK
 
 
+def cmd_portada(args) -> int:
+    from .cbz import Portada, extension_de, poner_portada
+
+    if not args.archivo.is_file():
+        print(f"No existe {args.archivo}", file=sys.stderr)
+        return SALIDA_CONFIG
+    try:
+        if args.pagina is not None:
+            texto = poner_portada(args.archivo, pagina=args.pagina)
+        elif args.imagen is not None:
+            texto = poner_portada(args.archivo, Portada(args.imagen.read_bytes(), extension_de(args.imagen.name)))
+        else:
+            from . import mangadex
+            if args.tomo is None:
+                print("--mangadex necesita --tomo", file=sys.stderr)
+                return SALIDA_CONFIG
+            url = mangadex.elegir_portada(mangadex.portadas(args.mangadex), args.tomo,
+                                          (args.idioma, "ja", "en"))
+            if not url:
+                print(f"MangaDex no tiene portada del tomo {args.tomo}", file=sys.stderr)
+                return SALIDA_FUENTE
+            texto = poner_portada(args.archivo, Portada(mangadex.descargar_imagen(url), extension_de(url)))
+    except (ValueError, OSError, requests.RequestException) as error:
+        print(f"No se pudo: {error}", file=sys.stderr)
+        return SALIDA_FALLOS
+    print(f"{args.archivo.name}: {texto}")
+    return SALIDA_OK
+
+
 def cmd_list(config: Config, estado: Estado) -> int:
     print(f"Biblioteca: {config.biblioteca}   ·   datos: {config.datos}")
     for perfil in config.perfiles.values():
@@ -143,7 +185,7 @@ def cmd_list(config: Config, estado: Estado) -> int:
 
 
 def cmd_check(config: Config, estado: Estado, series: list[Serie]) -> int:
-    planes, codigo = _planificar_todo(series, estado, mostrar_info=True)
+    planes, codigo = _planificar_todo(series, estado, mostrar_info=True, config=config)
     total = sum(len(acciones) for _, acciones in planes)
     print(f"Total: {total} acción(es). Para hacerlas: mangaser run")
     return codigo
@@ -163,7 +205,7 @@ def cmd_run(config: Config, estado: Estado, series: list[Serie], max_descargas: 
             print("Ya hay otra ejecución de mangaser en marcha.", file=sys.stderr)
             return SALIDA_OCUPADO
 
-        planes, codigo = _planificar_todo(series, estado, mostrar_info=False)
+        planes, codigo = _planificar_todo(series, estado, mostrar_info=False, config=config)
         acciones = [a for _, lista in planes for a in lista]
         if not acciones:
             print("Nada que hacer.")
@@ -185,7 +227,7 @@ def _fuente(serie: Serie) -> Fuente:
     return para_url(serie.url)
 
 
-def _planificar_todo(series: list[Serie], estado: Estado, mostrar_info: bool):
+def _planificar_todo(series: list[Serie], estado: Estado, mostrar_info: bool, config: Config):
     """Analiza y planifica cada serie. Comprueba cada fuente una sola vez."""
     disponibles: dict[str, bool] = {}
     planes: list[tuple[Serie, list[Accion]]] = []
@@ -206,14 +248,18 @@ def _planificar_todo(series: list[Serie], estado: Estado, mostrar_info: bool):
             print(f"• {serie.nombre}: la fuente falló ({error})")
             codigo = SALIDA_FUENTE
             continue
-        acciones = planificar(serie, analisis)
+        contexto = cargar_contexto(serie, config, estado) if serie.organizar != "capitulos" else Contexto()
+        acciones = planificar(serie, analisis, contexto)
         planes.append((serie, acciones))
         if mostrar_info:
-            _mostrar(analisis, acciones)
+            _mostrar(analisis, acciones, contexto)
+        else:
+            for aviso in contexto.avisos:
+                print(f"  ({serie.nombre}: {aviso})")
     return planes, codigo
 
 
-def _mostrar(a: Analisis, acciones: list[Accion]) -> None:
+def _mostrar(a: Analisis, acciones: list[Accion], ctx: Contexto) -> None:
     s = a.serie
     print(f"\n• {s.nombre}  (seguir: {s.seguir} · organizar: {s.organizar} · perfil: {s.perfil.nombre})")
     idiomas = ", ".join(f"{i}: {n}" for i, n in a.capitulos_por_idioma.items()) or "ninguno"
@@ -228,8 +274,16 @@ def _mostrar(a: Analisis, acciones: list[Accion]) -> None:
               + ("…" if len(a.sin_version_aceptable) > 15 else ""))
     for m in a.mejoras:
         print(f"    mejora posible (fase 5): cap. {formato_numero(m.numero)} {describir(m.actual)} → {describir(m.mejor)}")
-    if s.organizar == "solo_tomos":
-        print("    (solo_tomos se implementa en la fase 4: de momento no hace nada)")
+    if s.organizar != "capitulos" and ctx.reparto:
+        pub = ctx.publicacion
+        publicados = (f"{pub.tomos} publicados{' (terminada)' if pub.terminada else ''}"
+                      if pub and pub.tomos is not None else "publicados: ¿?")
+        conf = confirmados(ctx)
+        print(f"    tomos: MangaDex conoce {sum(1 for k in ctx.reparto if k != 'none')} · {publicados}"
+              f" · confirmados: {', '.join(map(str, conf)) or 'ninguno'}"
+              + (f" · ya existen: {', '.join(map(str, sorted(ctx.tomos_existentes)))}" if ctx.tomos_existentes else ""))
+    for aviso in ctx.avisos:
+        print(f"    aviso: {aviso}")
     if not acciones:
         print("    Nada que hacer.")
         return

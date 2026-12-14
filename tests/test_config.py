@@ -24,7 +24,8 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(real.perfiles["normal"].idiomas, ("es", "es-la", "en"))
         pruebas = cargar(EJEMPLOS / "pruebas.toml")
         self.assertEqual(str(pruebas.biblioteca), "/mnt/media/MangaPruebas")
-        self.assertEqual([s.organizar for s in pruebas.series], ["tomos", "tomos", "solo_tomos"])
+        self.assertEqual([s.organizar for s in pruebas.series], ["tomos", "tomos"])
+        self.assertEqual(pruebas.series[1].mangaupdates, "5ztwreu")
 
     def test_valores_por_defecto(self):
         config = desde_dict(base())

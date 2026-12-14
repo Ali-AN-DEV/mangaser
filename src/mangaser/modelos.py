@@ -70,7 +70,8 @@ class Serie:
 @dataclass(frozen=True)
 class Config:
     biblioteca: Path
-    datos: Path                        # estado, staging, almacén
+    datos: Path                        # estado, staging, caché
+    papelera: Path                     # lo sustituido va aquí, nunca se borra
     max_descargas: int
     perfiles: dict[str, Perfil]
     series: tuple[Serie, ...] = field(default_factory=tuple)

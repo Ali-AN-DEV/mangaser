@@ -196,7 +196,7 @@ El ejemplo completo y comentado está en `ejemplos/series.toml`.
 3. **Al construirlo:**
    - se juntan sus capítulos en un solo idioma (el mejor que esté completo) en `<carpeta> - Volume NN.cbz`;
    - los capítulos sueltos de ese tomo van a la papelera;
-   - Komf pone la portada.
+   - se mete como primera página la **portada de MangaDex** (japonesa; si no, inglesa). Va DENTRO del archivo: se ve en Komga, en el Kobo y en el iPad. Las portadas de Komf solo cambian la miniatura de Komga.
 4. **Si las fuentes no coinciden, no se construye nada:** los capítulos siguen sueltos y se pueden leer igual.
 5. **Comando manual** por si nunca llegan a coincidir: `mangaser tomo <serie> <N> --caps 43-49`.
 
@@ -222,7 +222,9 @@ mangaser list                   # series con su modo (seguir/organizar/perfil) y
 mangaser check [serie]          # qué hay en la fuente y el PLAN de acciones (solo lectura)
 mangaser run [serie] [--max N]  # ejecutar el plan (lo que hará el timer)
 mangaser --config otra.toml ... # otra configuración (p. ej. la de pruebas)
-mangaser tomo <serie> <N> ...   # cierre manual de un tomo
+mangaser portada X.cbz --pagina N | --imagen FOTO | --mangadex ID --tomo N
+                                # poner o cambiar la portada de cualquier CBZ (sustituye a cbz-cover)
+mangaser tomo <serie> <N> ...   # cierre manual de un tomo (pendiente)
 mangaser remove <serie>         # deja de seguirla (no borra archivos)
 ```
 
@@ -254,7 +256,7 @@ Cada fase deja algo que ya funciona.
 | 1 ✅ | Sondeo: MangaFire como librería y `aggregate` de MangaDex | No |
 | 2 ✅ | Núcleo de solo lectura: configuración, estado, perfil, fuente MangaFire, `list`, `check` | No |
 | 3 ✅ | Configuración 0.4 (`url`, `seguir`, `organizar`, `perfiles`, `tipo`), arquitectura planificar → ejecutar, descarga de capítulos sueltos con ComicInfo, `check`, `run` y **`add`** (alta automática). Pruebas con Ichi the Witch en `/mnt/media/MangaPruebas` (`ejemplos/pruebas.toml`) | Solo en la carpeta de pruebas |
-| 4 | Tomos: MangaUpdates, construcción de tomos a partir de capítulos y `solo_tomos`. Pruebas: Jaadugar desde cero y Tokyo Ghoul | Solo en la carpeta de pruebas |
+| 4 ✅ | Tomos: MangaUpdates, construcción de tomos a partir de capítulos (con portada de MangaDex dentro del archivo), `solo_tomos` y `mangaser portada`. Pruebas: Jaadugar desde cero y Tokyo Ghoul | Solo en la carpeta de pruebas |
 | 5 | Mejoras (sustituir por versiones mejores) | Solo en la carpeta de pruebas |
 | 6 | Paso a la biblioteca real: copia de seguridad al adoptar, escaneo de Komga, Discord, Kuma y timer | Sí |
 | — | `tipo = "manhwa"`, novelas, proyecto B (interfaz en el PC) | Más adelante |

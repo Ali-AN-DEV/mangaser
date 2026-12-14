@@ -5,6 +5,7 @@
 biblioteca = "/mnt/media/Manga"
 # datos = "~/.local/share/mangaser"   # estado, temporales... (valor por defecto)
 # max_descargas = 20                   # descargas por ejecución (el resto, en la siguiente)
+# papelera = "~/papelera-homelab/mangaser"   # lo sustituido va aquí (nunca se borra)
 
 # Perfiles de calidad. Cada serie usa "normal" salvo que diga otro.
 [perfiles.normal]

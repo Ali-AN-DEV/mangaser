@@ -13,13 +13,15 @@ Reglas de seguridad:
 from __future__ import annotations
 
 import os
+import shutil
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from .acciones import Accion, DescargarCapitulo, FijarLineaBase
+from .acciones import Accion, ConstruirTomo, DescargarCapitulo, FijarLineaBase
 from .analisis import describir
+from .cbz import Portada, extension_de, montar_tomo
 from .comicinfo import Metadatos, escribir_con_comicinfo
 from .estado import Estado
 from .fuentes import Fuente, FuenteNoDisponible
@@ -38,6 +40,18 @@ class Resultado:
     fuente_caida: bool = False
 
 
+def _descargas_necesarias(accion: Accion, estado: Estado) -> int:
+    if isinstance(accion, DescargarCapitulo):
+        return 1
+    if isinstance(accion, ConstruirTomo):
+        return sum(_reutilizable(accion.serie, v, estado) is None for v in accion.versiones)
+    return 0
+
+
+def _pendientes(acciones: list[Accion]) -> int:
+    return sum(isinstance(a, (DescargarCapitulo, ConstruirTomo)) for a in acciones)
+
+
 def ejecutar(
     acciones: list[Accion],
     config: Config,
@@ -45,27 +59,33 @@ def ejecutar(
     fuente_de: Callable[[Serie], Fuente],
     max_descargas: int,
     informar: Callable[[str], None] = print,
+    descargar_imagen: Callable[[str], bytes] | None = None,
 ) -> Resultado:
+    """`max_descargas` limita los capítulos descargados por ejecución. Un tomo no se
+    parte: si empieza, termina (aunque supere el límite cuando es lo primero)."""
     r = Resultado()
     descargas = 0
     for indice, accion in enumerate(acciones):
-        if isinstance(accion, DescargarCapitulo) and descargas >= max_descargas:
-            r.pendientes = sum(isinstance(a, DescargarCapitulo) for a in acciones[indice:])
+        necesarias = _descargas_necesarias(accion, estado)
+        if necesarias and descargas > 0 and descargas + necesarias > max_descargas:
+            r.pendientes = _pendientes(acciones[indice:])
+            break
+        if necesarias and descargas >= max_descargas:
+            r.pendientes = _pendientes(acciones[indice:])
             break
         try:
-            texto = _aplicar(accion, config, estado, fuente_de)
+            texto = _aplicar(accion, config, estado, fuente_de, descargar_imagen, informar)
         except FuenteNoDisponible as error:
             r.fuente_caida = True
             r.fallidas.append(f"{accion.describir()}: {error}")
             informar(f"  ✗ la fuente dejó de responder: {error}. Se seguirá en la próxima ejecución.")
-            r.pendientes = sum(isinstance(a, DescargarCapitulo) for a in acciones[indice + 1:])
+            r.pendientes = _pendientes(acciones[indice + 1:])
             break
         except Exception as error:  # una acción fallida no debe parar las demás
             r.fallidas.append(f"{accion.describir()}: {error}")
             informar(f"  ✗ {accion.describir()}: {type(error).__name__}: {error}")
             continue
-        if isinstance(accion, DescargarCapitulo):
-            descargas += 1
+        descargas += necesarias
         r.hechas.append(texto)
         informar(f"  ✓ {texto}")
     return r
@@ -73,13 +93,19 @@ def ejecutar(
 
 # --------------------------------------------------------------------------
 
-def _aplicar(accion: Accion, config: Config, estado: Estado, fuente_de) -> str:
+def _aplicar(accion: Accion, config: Config, estado: Estado, fuente_de,
+             descargar_imagen=None, informar=print) -> str:
     if isinstance(accion, FijarLineaBase):
         estado.fijar_linea_base(accion.serie.clave, accion.numero)
         estado.guardar()
         return accion.describir()
     if isinstance(accion, DescargarCapitulo):
         return _descargar_capitulo(accion, config, estado, fuente_de(accion.serie))
+    if isinstance(accion, ConstruirTomo):
+        if descargar_imagen is None:
+            from .mangadex import descargar_imagen
+        return _construir_tomo(accion, config, estado, fuente_de(accion.serie),
+                               descargar_imagen, informar)
     raise TypeError(f"Acción desconocida: {accion!r}")
 
 
@@ -139,3 +165,99 @@ def _descargar_capitulo(
     )
     estado.guardar()
     return f"cap. {formato_numero(version.numero)} ({describir(version)}, {paginas} págs.) → {accion.relativo}"
+
+
+# -- Tomos ---------------------------------------------------------------------
+
+def _reutilizable(serie: Serie, version, estado: Estado) -> str | None:
+    """Ruta relativa del capítulo suelto si ya está descargado con ESTA misma versión."""
+    ficha = estado.capitulos(serie.clave).get(formato_numero(version.numero))
+    if (ficha and ficha.get("tomo") is None and ficha.get("archivo")
+            and ficha.get("idioma") == version.idioma and ficha.get("oficial") == version.oficial
+            and str(ficha.get("id_fuente")) == version.id_fuente):
+        return ficha["archivo"]
+    return None
+
+
+def a_papelera(config: Config, ruta: Path) -> Path:
+    """Mueve un archivo de la biblioteca a la papelera (nunca se borra)."""
+    relativo = ruta.resolve().relative_to(config.biblioteca.resolve())
+    destino = config.papelera / datetime.now().strftime("%Y-%m-%d") / relativo
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    if destino.exists():
+        destino = destino.with_name(f"{destino.stem}-{datetime.now():%H%M%S}{destino.suffix}")
+    shutil.move(ruta, destino)
+    return destino
+
+
+def _construir_tomo(accion: ConstruirTomo, config: Config, estado: Estado, fuente: Fuente,
+                    descargar_imagen, informar) -> str:
+    serie = accion.serie
+    destino = ruta_segura(config, accion.relativo)
+    if destino.exists():
+        raise ErrorSeguridad(f"ya existe {destino.name} y no lo creó mangaser: no lo toco")
+
+    trabajo = config.datos / "staging" / f"{serie.clave}-tomo-{accion.tomo}"
+    shutil.rmtree(trabajo, ignore_errors=True)
+    trabajo.mkdir(parents=True)
+    try:
+        archivos: list[Path] = []
+        sueltos: list[Path] = []
+        descargados = 0
+        for version in accion.versiones:
+            reutilizable = _reutilizable(serie, version, estado)
+            if reutilizable and (ruta := ruta_segura(config, reutilizable)).exists():
+                archivos.append(ruta)
+                continue
+            ruta = trabajo / f"{formato_numero(version.numero)}.cbz"
+            fuente.descargar(serie, version, ruta)
+            archivos.append(ruta)
+            descargados += 1
+
+        portada = None
+        if accion.portada_url:
+            try:
+                portada = Portada(descargar_imagen(accion.portada_url), extension_de(accion.portada_url))
+            except Exception as error:   # sin portada no es motivo para no hacer el tomo
+                informar(f"    (no se pudo descargar la portada del tomo {accion.tomo}: {error})")
+
+        meta = Metadatos(
+            serie=serie.carpeta,
+            numero=str(accion.tomo),
+            volumen=accion.tomo,
+            titulo=f"Tomo {accion.tomo}",
+            idioma=accion.idioma,
+            tipo=serie.tipo,
+            web=serie.url,
+            notas=(f"mangaser · tomo {accion.tomo} · caps. "
+                   + ", ".join(formato_numero(v.numero) for v in accion.versiones)
+                   + f" · {accion.idioma}"),
+        )
+        destino.parent.mkdir(exist_ok=True)
+        paginas = montar_tomo(archivos, destino, meta, portada)
+    finally:
+        shutil.rmtree(trabajo, ignore_errors=True)
+
+    # Los capítulos sueltos de este tomo (de cualquier versión) van a la papelera.
+    numeros = {formato_numero(v.numero) for v in accion.versiones}
+    for texto, ficha in estado.capitulos(serie.clave).items():
+        if texto in numeros and ficha.get("tomo") is None and ficha.get("archivo"):
+            suelto = ruta_segura(config, ficha["archivo"])
+            if suelto.exists():
+                a_papelera(config, suelto)
+                sueltos.append(suelto)
+
+    ahora = datetime.now().isoformat(timespec="seconds")
+    for v in accion.versiones:
+        estado.registrar_capitulo(serie.clave, formato_numero(v.numero), {
+            "idioma": v.idioma, "oficial": v.oficial, "fuente": v.fuente,
+            "id_fuente": v.id_fuente, "archivo": accion.relativo, "tomo": accion.tomo, "fecha": ahora,
+        })
+    estado.registrar_tomo(serie.clave, accion.tomo, {
+        "capitulos": [v.numero for v in accion.versiones], "idioma": accion.idioma,
+        "archivo": accion.relativo, "paginas": paginas, "portada": bool(portada), "fecha": ahora,
+    })
+    estado.guardar()
+    extra = f", {len(sueltos)} sueltos a la papelera" if sueltos else ""
+    return (f"tomo {accion.tomo}: {len(accion.versiones)} caps. ({descargados} descargados{extra}), "
+            f"{paginas} págs.{' + portada' if portada else ''} → {accion.relativo}")

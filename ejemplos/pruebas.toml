@@ -1,34 +1,32 @@
-# Configuración de PRUEBAS (fases 3-5): biblioteca y estado aparte.
+# Configuración de PRUEBAS: biblioteca, estado y papelera aparte.
 # Cópiala a ~/.config/mangaser/pruebas.toml y úsala con:
 #   mangaser --config ~/.config/mangaser/pruebas.toml check
 
 [general]
 biblioteca = "/mnt/media/MangaPruebas"        # fuera de Komga; visible por Samba
 datos = "~/.local/share/mangaser-pruebas"     # estado aparte: no se mezcla con el real
+papelera = "~/papelera-homelab/mangaser-pruebas"
 max_descargas = 10
 
 [perfiles.normal]
 idiomas = ["es", "es-la", "en"]
 
-# Fase 3: capítulos sueltos. Del 105 al último (unos 6) para ir rápido.
+# Fase 3: capítulos sueltos (del 105 al último).
 [[serie]]
 nombre = "Ichi the Witch"
 carpeta = "Ichi the Witch"
 url = "https://mangafire.to/title/w5x17-ichi-the-witch"
 seguir = "desde:105"
 
-# Fase 4: Jaadugar desde cero en tomos. De momento en pausa.
+# Fase 4: Jaadugar DESDE CERO en tomos (para compararlo con tu copia).
 [[serie]]
 nombre = "Jaadugar"
 carpeta = "A Witch's Life in Mongol"
 url = "https://mangafire.to/title/6wv64-a-witchs-life-in-mongol"
 mangadex = "bcfe1b36-daee-40fd-9984-d9597caf9da7"
-seguir = "pausa"
-
-# Fase 4: serie terminada, solo tomos (solo_tomos aún no hace nada).
-[[serie]]
-nombre = "Tokyo Ghoul"
-carpeta = "Tokyo Ghoul"
-url = "https://mangafire.to/title/511q-tokyo-ghoul"
+mangaupdates = "5ztwreu"
+anilist = 158672
 seguir = "todo"
-organizar = "solo_tomos"
+
+# Tokyo Ghoul: añádela con `mangaser --config ~/.config/mangaser/pruebas.toml add URL`
+# (es la prueba de `add` con una serie terminada: debería proponer solo_tomos).
