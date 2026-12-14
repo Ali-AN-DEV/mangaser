@@ -1,6 +1,6 @@
 # mangaser — Especificación
 
-Versión 0.1 · 13-dic-2026
+Versión 0.2 · 14-dic-2026
 
 ## Objetivo
 
@@ -73,10 +73,10 @@ coleccion_komga = "En emisión"
 [[serie]]
 nombre = "Jaadugar"
 carpeta = "A Witch's Life in Mongol"   # nombre EXACTO de la carpeta en la biblioteca
-mangafire = "https://mangafire.to/title/XXXX"
+mangafire = "https://mangafire.to/title/6wv64-a-witchs-life-in-mongol"
 mangadex = "bcfe1b36-daee-40fd-9984-d9597caf9da7"
 anilist = 158672
-desde_capitulo = 61              # lo anterior ya está en tomos
+desde_capitulo = 43              # tomo 6 = caps. 36-42 (MangaDex); se ajusta tras el sondeo
 ```
 
 ## Ciclo de una serie
@@ -89,18 +89,39 @@ desde_capitulo = 61              # lo anterior ya está en tomos
 4. Se lanza el escaneo de la biblioteca en Komga.
 5. Si hubo novedades, se envía un **resumen** a Discord. En cualquier caso se envía el latido a Kuma.
 
-### Una vez al día: tomos nuevos
+### Una vez al día: tomos nuevos (semiautomático)
 
-1. Se consulta `GET /manga/{id}/aggregate` en MangaDex, que dice qué capítulos tiene cada tomo. Los capítulos que aún no tienen tomo aparecen bajo la clave `"none"`.
-2. El tomo N se monta si aparece por primera vez **y** se cumplen dos condiciones:
-   - todos sus capítulos están descargados o se pueden descargar;
-   - la numeración de MangaDex coincide con la de MangaFire.
-3. **Origen del tomo:**
-   - si MangaFire tiene el tomo N en es-la y su número de capítulos coincide, se descarga ese tomo;
-   - si no, se juntan los capítulos (código de `cbz-merge`), **todos en el mismo idioma**.
-4. Se crea `<carpeta> - Volume NN.cbz` con ComicInfo `Volume=N`.
-5. Los capítulos de ese tomo se mueven a la papelera y se lanza el escaneo de Komga. Komf pone la portada y los metadatos.
-6. **Si algo no cuadra**, mangaser no hace nada: avisa con "Tomo N detectado: revisar". Se resuelve a mano con `mangaser tomo <serie> <N> --caps 61-70`.
+Datos de la fase 1 con Jaadugar:
+
+- MangaDex conoce bien el reparto de los tomos ya publicados.
+- Su tomo más reciente puede ser una suposición: puso un "tomo 7" con 4 capítulos cuando en Japón había 6 tomos.
+- En las series con licencia deja de tener capítulos nuevos (en Jaadugar se queda en el 46).
+
+**Conclusión: MangaDex dice qué capítulos forman un tomo, pero no si ese tomo existe.**
+
+1. Se consulta en MangaUpdates el estado en el país de origen ("N Volumes (Ongoing)"): cuántos tomos hay publicados.
+2. Se consulta `GET /manga/{id}/aggregate` en MangaDex para conocer el reparto de capítulos.
+3. Si MangaUpdates indica un tomo N que aún no está en la biblioteca, mangaser **solo avisa** por Discord con el reparto propuesto. Por ejemplo: *"Jaadugar: tomo 7 publicado. Capítulos 43–49 según MangaDex. Para montarlo: `mangaser tomo jaadugar 7 --caps 43-49`"*.
+4. **Tú confirmas** ejecutando el comando, que:
+   - si MangaFire tiene el tomo N en es-la y su número de capítulos coincide, descarga ese tomo; si no, junta los capítulos, **todos en el mismo idioma**;
+   - crea `<carpeta> - Volume NN.cbz` con ComicInfo `Volume=N`;
+   - mueve los capítulos de ese tomo a la papelera y lanza el escaneo de Komga. Komf pone la portada y los metadatos.
+5. Ventaja: los tomos salen una o dos veces al año por serie, así que confirmarlos a mano apenas cuesta y evita tomos mal montados. Si con el tiempo siempre acierta, se podrá automatizar el paso 4.
+
+## Fuente de capítulos intercambiable
+
+Las webs de scanlation cierran o cambian a menudo:
+- en 2026 cerraron Bato.to y TuMangaOnline;
+- en diciembre de 2026, WEBTOON fue contra MangaFire y otras 137 webs.
+
+Por eso la fuente es un **módulo con una interfaz fija**: `listar_capitulos(serie)` y `descargar(capitulo, destino)`. MangaFire (a través de mangafire-dl) es la primera implementación. Si desaparece, solo se cambia ese módulo.
+
+## Tolerancia a bloqueos (LaLiga)
+
+En España se bloquean IPs de Cloudflare durante los partidos de fútbol, así que la fuente puede no responder durante horas, normalmente en fines de semana.
+
+- Antes de cada ejecución se comprueba rápidamente si la fuente responde (unos 15 s como máximo). Si no responde, se registra y **se reintenta a la hora siguiente, sin considerarlo un error**.
+- El latido de Kuma solo se envía tras una ejecución correcta, y el monitor está configurado para avisar si **no llega ninguno en 24 horas**. Así los partidos no generan falsas alarmas.
 
 ## Comandos
 
@@ -117,8 +138,8 @@ mangaser remove <serie>        # deja de seguirla (no borra archivos)
 
 | Riesgo | Mitigación |
 |---|---|
-| MangaFire cambia su API y mangafire-dl deja de funcionar | Kuma avisa porque falta el latido; se actualiza mangafire-dl |
-| MangaDex no tiene datos de tomos para una serie (capítulos retirados por licencia o comunidad lenta) | Comando manual `tomo`. **Se comprueba en la fase 1 con Jaadugar** |
+| MangaFire cambia su API, cierra o lo bloquea LaLiga | Fuente intercambiable, reintento cada hora y aviso de Kuma solo tras 24 horas sin una ejecución correcta |
+| MangaDex no tiene datos de tomos para una serie, o su último tomo es una suposición (comprobado en la fase 1 con Jaadugar) | Los tomos son semiautomáticos: mangaser avisa y tú confirmas |
 | La numeración de MangaFire y MangaDex no coincide | Comprobación de coherencia antes de montar; si falla, solo se avisa |
 | Komf intenta poner portadas de tomo a los capítulos sueltos | Se comprueba en la fase 3 |
 | "Marcar el tomo como leído" solo ve lo que leíste en Komga o Komic: el Kobo sincroniza con koreader-sync (puerto 3000), que Komga no conoce | Baja prioridad (fase 6) |
@@ -133,6 +154,6 @@ mangaser remove <serie>        # deja de seguirla (no borra archivos)
 | 2 | v0.1: `add`, `list`, `check --dry-run` | Solo su propia configuración |
 | 3 | Descarga real de capítulos, escaneo de Komga, avisos a Discord y Kuma | Sí (archivos nuevos) |
 | 4 | Timer de systemd | Sí |
-| 5 | Tomos: detección y montaje | Sí |
+| 5 | Tomos: aviso (MangaUpdates + MangaDex) y comando `tomo` | Sí |
 | 6 | Extras: colección "En emisión", marcar como leído | Sí |
 | — | Proyecto B: taller con interfaz en el PC | Más adelante |
