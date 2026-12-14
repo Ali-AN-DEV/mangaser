@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import requests
 
 from mangafire.api import MangaFireAPI
+from mangafire.downloader import GalleryDLDownloader
 from mangafire.parser import parse_manga_id
 
 from .. import USER_AGENT
@@ -17,15 +20,22 @@ URL_PORTADA = "https://mangafire.to/"
 class MangaFire(Fuente):
     nombre = "mangafire"
 
-    def __init__(self, api: MangaFireAPI | None = None):
-        # Se puede inyectar una API falsa en las pruebas.
+    def __init__(self, api: MangaFireAPI | None = None, descargador=None):
+        # Se pueden inyectar versiones falsas en las pruebas.
         self._api = api
+        self._descargador = descargador
 
     @property
     def api(self) -> MangaFireAPI:
         if self._api is None:
             self._api = MangaFireAPI()
         return self._api
+
+    @property
+    def descargador(self) -> GalleryDLDownloader:
+        if self._descargador is None:
+            self._descargador = GalleryDLDownloader()
+        return self._descargador
 
     def disponible(self) -> bool:
         """mangafire-dl espera hasta 30 s por intento de conexión; esto falla en ~15 s.
@@ -42,7 +52,7 @@ class MangaFire(Fuente):
         return respuesta.status_code < 500
 
     def listar_versiones(self, serie: Serie) -> list[Version]:
-        manga_id = parse_manga_id(serie.mangafire)
+        manga_id = parse_manga_id(serie.url)
         try:
             capitulos = self.api.get_chapters(manga_id, language=None)
         except requests.RequestException as error:
@@ -58,3 +68,15 @@ class MangaFire(Fuente):
             )
             for c in capitulos
         ]
+
+    def descargar(self, serie: Serie, version: Version, destino: Path) -> None:
+        """Igual que hace mangafire-dl: la URL de lectura del capítulo es <serie>/chapter/<id>.
+
+        gallery-dl descarga las imágenes en una carpeta temporal, las empaqueta
+        en CBZ y mangafire-dl lo mueve a `destino`.
+        """
+        url = f"{serie.url.rstrip('/')}/chapter/{version.id_fuente}"
+        try:
+            self.descargador.download(url, destino)
+        except requests.RequestException as error:
+            raise FuenteNoDisponible(f"MangaFire: {error}") from error

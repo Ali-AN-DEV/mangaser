@@ -13,9 +13,9 @@ from .modelos import Perfil, Version
 
 
 def puntuacion(version: Version, perfil: Perfil) -> tuple[int, int]:
-    """Ej. con idiomas ("es-la", "en"):
-    es-la oficial -> (2, 1) · es-la no oficial -> (2, 0) · en oficial -> (1, 1)
-    Un idioma que no está en el perfil -> (0, ...): solo vale si no hay otra cosa.
+    """Ej. con idiomas ("es", "es-la", "en"):
+    es oficial -> (3, 1) · es no oficial -> (3, 0) · es-la -> (2, …) · en oficial -> (1, 1)
+    Un idioma que no está en el perfil -> (0, ...): nunca se descarga.
     """
     if version.idioma in perfil.idiomas:
         idioma = len(perfil.idiomas) - perfil.idiomas.index(version.idioma)
@@ -31,7 +31,11 @@ def aceptable(version: Version, perfil: Perfil) -> bool:
 
 
 def mejor(versiones: Iterable[Version], perfil: Perfil) -> Version | None:
-    """La mejor versión aceptable, o None si no hay ninguna."""
+    """La mejor versión aceptable, o None si no hay ninguna.
+
+    Si hay empate (MangaFire a veces tiene dos versiones oficiales del mismo
+    capítulo), se queda con la primera: el resultado es estable.
+    """
     candidatas = [v for v in versiones if aceptable(v, perfil)]
     if not candidatas:
         return None

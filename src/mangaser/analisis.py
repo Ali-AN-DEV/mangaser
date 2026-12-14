@@ -1,0 +1,106 @@
+"""Análisis de una serie: qué ofrece la fuente y qué falta. SOLO LECTURA.
+
+Es la parte común a todos los organizadores: decide qué capítulos interesan
+(según `seguir`), cuáles faltan y qué versión es la mejor de cada uno.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+
+from .estado import Estado
+from .modelos import Serie, Version, formato_numero, numero_normal
+from .perfil import aceptable, mejor, puntuacion
+
+
+@dataclass
+class Falta:
+    numero: float
+    elegida: Version                      # la que se descargaría
+    alternativas: list[Version]           # otras versiones aceptables del mismo capítulo
+
+
+@dataclass
+class Mejora:
+    numero: float
+    actual: Version
+    mejor: Version
+
+
+@dataclass
+class Analisis:
+    serie: Serie
+    ultimo_fuente: float | None = None
+    capitulos_por_idioma: dict[str, int] = field(default_factory=dict)
+    linea_base: float | None = None       # para "nuevos": lo anterior no se descarga
+    fijar_linea_base: bool = False        # primera vez: hay que guardarla en el estado
+    faltan: list[Falta] = field(default_factory=list)
+    ignorados_raros: list[float] = field(default_factory=list)
+    sin_version_aceptable: list[float] = field(default_factory=list)
+    mejoras: list[Mejora] = field(default_factory=list)
+
+
+def analizar(serie: Serie, estado: Estado, versiones: list[Version]) -> Analisis:
+    a = Analisis(serie=serie)
+
+    por_numero: dict[float, list[Version]] = defaultdict(list)
+    por_idioma: dict[str, set[float]] = defaultdict(set)
+    for v in versiones:
+        por_idioma[v.idioma].add(v.numero)
+        if numero_normal(v.numero):
+            por_numero[v.numero].append(v)
+        elif v.numero not in a.ignorados_raros:
+            a.ignorados_raros.append(v.numero)
+    a.ignorados_raros.sort()
+    a.capitulos_por_idioma = {i: len(n) for i, n in sorted(por_idioma.items())}
+    if por_numero:
+        a.ultimo_fuente = max(por_numero)
+
+    # Línea base: hasta dónde NO son "nuevos".
+    a.linea_base = _max(serie.tengo_hasta, estado.linea_base(serie.clave))
+    if serie.seguir.necesita_linea_base and a.linea_base is None and a.ultimo_fuente is not None:
+        # Primera vez que se sigue con "nuevos": lo que hay hoy no es nuevo.
+        a.linea_base = a.ultimo_fuente
+        a.fijar_linea_base = True
+
+    descargados = {float(n) for n in estado.capitulos(serie.clave)}
+    for numero in sorted(por_numero):
+        if numero in descargados:
+            continue
+        if serie.tengo_hasta is not None and numero <= serie.tengo_hasta:
+            continue                                   # ya está en tus tomos
+        if not serie.seguir.interesa(numero, a.linea_base):
+            continue
+        elegida = mejor(por_numero[numero], serie.perfil)
+        if elegida is None:
+            a.sin_version_aceptable.append(numero)
+            continue
+        alternativas = [
+            v for v in por_numero[numero] if v != elegida and aceptable(v, serie.perfil)
+        ]
+        a.faltan.append(Falta(numero, elegida, alternativas))
+
+    # Mejoras posibles (se informan; se aplicarán en la fase 5).
+    if serie.perfil.mejorar:
+        for texto, ficha in estado.capitulos(serie.clave).items():
+            numero = float(texto)
+            actual = Version(numero, ficha["idioma"], ficha["oficial"],
+                             ficha.get("fuente", ""), str(ficha.get("id_fuente", "")))
+            candidata = mejor(por_numero.get(numero, []), serie.perfil)
+            if candidata and puntuacion(candidata, serie.perfil) > puntuacion(actual, serie.perfil):
+                a.mejoras.append(Mejora(numero, actual, candidata))
+
+    return a
+
+
+def _max(*valores: float | None) -> float | None:
+    presentes = [v for v in valores if v is not None]
+    return max(presentes) if presentes else None
+
+
+def describir(v: Version) -> str:
+    return f"{v.idioma} {'oficial' if v.oficial else 'no oficial'}"
+
+
+__all__ = ["Analisis", "Falta", "Mejora", "analizar", "describir", "formato_numero"]

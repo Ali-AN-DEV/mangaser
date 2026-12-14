@@ -1,21 +1,30 @@
-# Configuración de mangaser.
+# Configuración de mangaser (versión 0.4).
 # Cópiala a ~/.config/mangaser/series.toml y edítala allí (fuera del repositorio).
 
 [general]
 biblioteca = "/mnt/media/Manga"
+# datos = "~/.local/share/mangaser"   # estado, temporales... (valor por defecto)
+# max_descargas = 20                   # descargas por ejecución (el resto, en la siguiente)
 
-[perfil]
-idiomas = ["es-la", "en"]     # orden de preferencia (el primero es el mejor)
-oficial_primero = true        # entre dos versiones del mismo idioma, la oficial
-mejorar = true                # sustituir por versiones mejores cuando aparezcan
+# Perfiles de calidad. Cada serie usa "normal" salvo que diga otro.
+[perfiles.normal]
+idiomas = ["es", "es-la", "en"]   # orden de preferencia: es (España) > es-la > en
+oficial_primero = true            # en el mismo idioma, la oficial
+mejorar = true                    # sustituir por versiones mejores (fase 5)
 
-# Una sección [[serie]] por cada serie que sigas.
+[perfiles.solo_ingles]
+idiomas = ["en"]
+
+# Cada serie: nombre, carpeta y url son obligatorios. El resto tiene valor por defecto:
+#   seguir    = "nuevos"   | "todo" | "desde:120" | "lista:1-10,35" | "lista:1-10+nuevos" | "pausa"
+#   organizar = "tomos"    | "solo_tomos" | "capitulos"   (manhwa: "capitulos" por defecto)
+#   perfil    = "normal"
+#   tipo      = "manga"    | "manhwa"
+
 [[serie]]
 nombre = "Jaadugar"
 carpeta = "A Witch's Life in Mongol"    # nombre EXACTO de la carpeta en la biblioteca
-mangafire = "https://mangafire.to/title/6wv64-a-witchs-life-in-mongol"
+url = "https://mangafire.to/title/6wv64-a-witchs-life-in-mongol"
 mangadex = "bcfe1b36-daee-40fd-9984-d9597caf9da7"
 anilist = 158672
-proteger_adoptados = true               # tus tomos actuales no se sustituyen
-tomo_en_curso = 7                       # tu tomo 7 (caps. 43-46) es el que irá creciendo
-tengo_hasta = 46                        # último capítulo incluido en tus tomos actuales
+tengo_hasta = 46                        # último capítulo que ya está en tus tomos

@@ -1,25 +1,31 @@
 """Comandos de mangaser.
 
 Códigos de salida (útiles para el timer de systemd y para Kuma):
-  0 = todo bien · 1 = error de configuración · 3 = la fuente no responde
+  0 = todo bien
+  1 = error de configuración
+  3 = alguna fuente no responde (p. ej. bloqueo de LaLiga): se reintenta luego
+  4 = alguna acción falló
+  5 = ya hay otra ejecución en marcha
 """
 
 from __future__ import annotations
 
 import argparse
+import fcntl
 import sys
 from pathlib import Path
 
 from . import __version__
-from .comprobar import Informe, comprobar
+from .acciones import Accion
+from .analisis import Analisis, analizar, describir
 from .config import ConfigError, cargar
+from .ejecutor import ejecutar
 from .estado import Estado
-from .fuentes import fuente_por_defecto
-from .modelos import Config, Version, formato_numero
+from .fuentes import Fuente, FuenteDesconocida, FuenteNoDisponible, para_url
+from .modelos import Config, Serie, formato_numero
+from .organizadores import planificar
 
-SALIDA_OK = 0
-SALIDA_CONFIG = 1
-SALIDA_FUENTE = 3
+SALIDA_OK, SALIDA_CONFIG, SALIDA_FUENTE, SALIDA_FALLOS, SALIDA_OCUPADO = 0, 1, 3, 4, 5
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -28,110 +34,160 @@ def main(argv: list[str] | None = None) -> int:
         description="Sigue manga en emisión y lo organiza en tomos, al estilo *arr.",
     )
     parser.add_argument("--version", action="version", version=f"mangaser {__version__}")
-    parser.add_argument("--config", type=Path, help="ruta de series.toml (por defecto ~/.config/mangaser/series.toml)")
+    parser.add_argument("--config", type=Path,
+                        help="ruta de series.toml (por defecto ~/.config/mangaser/series.toml)")
     sub = parser.add_subparsers(dest="comando", required=True, metavar="COMANDO")
 
-    sub.add_parser("list", help="series seguidas y su estado (sin conexión)")
-    p_check = sub.add_parser("check", help="qué hay nuevo o mejorable (solo lectura)")
-    p_check.add_argument("serie", nargs="?", help="comprobar solo esta serie")
+    sub.add_parser("list", help="series seguidas y cómo están configuradas (sin conexión)")
+    p_check = sub.add_parser("check", help="qué hay en la fuente y qué haría (solo lectura)")
+    p_check.add_argument("serie", nargs="?", help="solo esta serie")
+    p_run = sub.add_parser("run", help="hacerlo: descargar y organizar")
+    p_run.add_argument("serie", nargs="?", help="solo esta serie")
+    p_run.add_argument("--max", type=int, help="máximo de descargas en esta ejecución")
 
     args = parser.parse_args(argv)
 
     try:
         config = cargar(args.config)
-    except ConfigError as error:
-        print(f"Error de configuración: {error}", file=sys.stderr)
+        series = _elegir(config, getattr(args, "serie", None))
+    except (ConfigError, KeyError, FuenteDesconocida) as error:
+        print(f"Error de configuración: {error.args[0] if error.args else error}", file=sys.stderr)
         return SALIDA_CONFIG
 
-    estado = Estado.cargar()
+    estado = Estado.cargar(config.datos / "estado.json")
 
     if args.comando == "list":
         return cmd_list(config, estado)
     if args.comando == "check":
-        return cmd_check(config, estado, args.serie)
-    return SALIDA_OK
+        return cmd_check(config, estado, series)
+    return cmd_run(config, estado, series, args.max or config.max_descargas)
+
+
+def _elegir(config: Config, filtro: str | None) -> list[Serie]:
+    series = [config.buscar(filtro)] if filtro else list(config.series)
+    for serie in series:
+        para_url(serie.url)          # error claro si la URL es de una web sin fuente
+    return series
 
 
 # --------------------------------------------------------------------------
 
 def cmd_list(config: Config, estado: Estado) -> int:
+    print(f"Biblioteca: {config.biblioteca}   ·   datos: {config.datos}")
+    for perfil in config.perfiles.values():
+        print(f"Perfil «{perfil.nombre}»: {' > '.join(perfil.idiomas)}"
+              f" · oficial primero: {_si_no(perfil.oficial_primero)} · mejorar: {_si_no(perfil.mejorar)}")
+    print()
     if not config.series:
         print("No sigues ninguna serie todavía.")
-        return SALIDA_OK
-    print(f"Biblioteca: {config.biblioteca}")
-    print(f"Perfil: idiomas {' > '.join(config.perfil.idiomas)}"
-          f" · oficial primero: {_si_no(config.perfil.oficial_primero)}"
-          f" · mejorar: {_si_no(config.perfil.mejorar)}\n")
     for serie in config.series:
         ultimo = estado.ultimo_capitulo(serie.clave)
         if ultimo is None:
             ultimo = serie.tengo_hasta
-        en_almacen = len(estado.capitulos(serie.clave))
-        print(f"• {serie.nombre}  [{serie.clave}]")
-        print(f"    carpeta: {serie.carpeta}")
-        print(f"    tomo en curso: {serie.tomo_en_curso or '—'}"
-              f" · último capítulo: {formato_numero(ultimo) if ultimo is not None else '—'}"
-              f" · en almacén: {en_almacen}"
-              f" · tomos adoptados protegidos: {_si_no(serie.proteger_adoptados)}")
+        print(f"• {serie.nombre}  [{serie.clave}]  →  {serie.carpeta}/")
+        print(f"    seguir: {serie.seguir} · organizar: {serie.organizar}"
+              f" · perfil: {serie.perfil.nombre} · tipo: {serie.tipo}")
+        print(f"    último capítulo: {formato_numero(ultimo) if ultimo is not None else '—'}"
+              f" · descargados por mangaser: {len(estado.capitulos(serie.clave))}")
     return SALIDA_OK
 
 
-def cmd_check(config: Config, estado: Estado, filtro: str | None) -> int:
-    if filtro:
+def cmd_check(config: Config, estado: Estado, series: list[Serie]) -> int:
+    planes, codigo = _planificar_todo(series, estado, mostrar_info=True)
+    total = sum(len(acciones) for _, acciones in planes)
+    print(f"Total: {total} acción(es). Para hacerlas: mangaser run")
+    return codigo
+
+
+def cmd_run(config: Config, estado: Estado, series: list[Serie], max_descargas: int) -> int:
+    if not config.biblioteca.is_dir():
+        print(f"La biblioteca {config.biblioteca} no existe: no hago nada.", file=sys.stderr)
+        return SALIDA_CONFIG
+
+    config.datos.mkdir(parents=True, exist_ok=True)
+    with open(config.datos / "mangaser.lock", "w") as cerrojo:
         try:
-            series = [config.buscar(filtro)]
-        except KeyError as error:
-            print(error.args[0], file=sys.stderr)
-            return SALIDA_CONFIG
-    else:
-        series = list(config.series)
+            # Cerrojo: impide que el timer y tú lancéis dos ejecuciones a la vez.
+            fcntl.flock(cerrojo, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("Ya hay otra ejecución de mangaser en marcha.", file=sys.stderr)
+            return SALIDA_OCUPADO
 
-    fuente = fuente_por_defecto()
-    print(f"Comprobando {fuente.nombre}...", end=" ", flush=True)
-    if not fuente.disponible():
-        print("NO RESPONDE (¿bloqueo de LaLiga o caída?). Se reintentará más tarde.")
+        planes, codigo = _planificar_todo(series, estado, mostrar_info=False)
+        acciones = [a for _, lista in planes for a in lista]
+        if not acciones:
+            print("Nada que hacer.")
+            return codigo
+
+        print(f"\nEjecutando {len(acciones)} acción(es) (máximo {max_descargas} descargas):")
+        resultado = ejecutar(acciones, config, estado, _fuente, max_descargas)
+
+    print(f"\nHechas: {len(resultado.hechas)} · fallidas: {len(resultado.fallidas)}"
+          f" · pendientes para la próxima ejecución: {resultado.pendientes}")
+    if resultado.fuente_caida:
         return SALIDA_FUENTE
-    print("ok\n")
+    if resultado.fallidas:
+        return SALIDA_FALLOS
+    return codigo
 
-    hubo_error = False
+
+def _fuente(serie: Serie) -> Fuente:
+    return para_url(serie.url)
+
+
+def _planificar_todo(series: list[Serie], estado: Estado, mostrar_info: bool):
+    """Analiza y planifica cada serie. Comprueba cada fuente una sola vez."""
+    disponibles: dict[str, bool] = {}
+    planes: list[tuple[Serie, list[Accion]]] = []
+    codigo = SALIDA_OK
     for serie in series:
-        informe = comprobar(serie, config.perfil, estado, fuente)
-        _mostrar(informe)
-        hubo_error |= bool(informe.error)
-    return SALIDA_FUENTE if hubo_error else SALIDA_OK
+        fuente = _fuente(serie)
+        if fuente.nombre not in disponibles:
+            print(f"Comprobando {fuente.nombre}...", end=" ", flush=True)
+            disponibles[fuente.nombre] = fuente.disponible()
+            print("ok" if disponibles[fuente.nombre]
+                  else "NO RESPONDE (¿bloqueo de LaLiga o caída?). Se reintentará más tarde.")
+        if not disponibles[fuente.nombre]:
+            codigo = SALIDA_FUENTE
+            continue
+        try:
+            analisis = analizar(serie, estado, fuente.listar_versiones(serie))
+        except FuenteNoDisponible as error:
+            print(f"• {serie.nombre}: la fuente falló ({error})")
+            codigo = SALIDA_FUENTE
+            continue
+        acciones = planificar(serie, analisis)
+        planes.append((serie, acciones))
+        if mostrar_info:
+            _mostrar(analisis, acciones)
+    return planes, codigo
 
 
-def _mostrar(inf: Informe) -> None:
-    print(f"• {inf.serie.nombre}")
-    if inf.error:
-        print(f"    ERROR: {inf.error}\n")
+def _mostrar(a: Analisis, acciones: list[Accion]) -> None:
+    s = a.serie
+    print(f"\n• {s.nombre}  (seguir: {s.seguir} · organizar: {s.organizar} · perfil: {s.perfil.nombre})")
+    idiomas = ", ".join(f"{i}: {n}" for i, n in a.capitulos_por_idioma.items()) or "ninguno"
+    print(f"    en la fuente: hasta el {formato_numero(a.ultimo_fuente) if a.ultimo_fuente is not None else '—'}"
+          f" · por idioma: {idiomas}")
+    if a.ignorados_raros:
+        print(f"    numeración rara, se ignora: {len(a.ignorados_raros)} entradas"
+              f" (p. ej. {', '.join(formato_numero(n) for n in a.ignorados_raros[:3])}…)")
+    if a.sin_version_aceptable:
+        print("    solo en idiomas fuera del perfil (se ignoran): "
+              + ", ".join(formato_numero(n) for n in a.sin_version_aceptable[:15])
+              + ("…" if len(a.sin_version_aceptable) > 15 else ""))
+    for m in a.mejoras:
+        print(f"    mejora posible (fase 5): cap. {formato_numero(m.numero)} {describir(m.actual)} → {describir(m.mejor)}")
+    if s.organizar == "solo_tomos":
+        print("    (solo_tomos se implementa en la fase 4: de momento no hace nada)")
+    if not acciones:
+        print("    Nada que hacer.")
         return
-
-    idiomas = ", ".join(f"{i}: {n}" for i, n in inf.capitulos_por_idioma.items()) or "ninguno"
-    tengo = formato_numero(inf.ultimo_tengo) if inf.ultimo_tengo is not None else "nada"
-    disponible = formato_numero(inf.ultimo_fuente) if inf.ultimo_fuente is not None else "—"
-    print(f"    tengo hasta: {tengo} · último en la fuente: {disponible} · capítulos por idioma: {idiomas}")
-
-    if inf.nuevos:
-        print(f"    NUEVOS ({len(inf.nuevos)}):")
-        for nuevo in inf.nuevos:
-            otras = ", ".join(_corta(v) for v in nuevo.alternativas)
-            extra = f"  (también: {otras})" if otras else ""
-            print(f"      cap. {formato_numero(nuevo.numero):>6}  →  {_corta(nuevo.elegida)}{extra}")
-    else:
-        print("    Sin capítulos nuevos.")
-
-    if inf.sin_version_aceptable:
-        numeros = ", ".join(formato_numero(n) for n in inf.sin_version_aceptable)
-        print(f"    Solo en idiomas fuera del perfil (se ignoran): {numeros}")
-
-    for m in inf.mejoras:
-        print(f"    MEJORA cap. {formato_numero(m.numero)}: {_corta(m.actual)} → {_corta(m.mejor)}")
-    print()
-
-
-def _corta(v: Version) -> str:
-    return f"{v.idioma} {'oficial' if v.oficial else 'no oficial'}"
+    print(f"    PLAN ({len(acciones)}):")
+    for accion in acciones[:25]:
+        print(f"      - {accion.describir()}")
+    if len(acciones) > 25:
+        print(f"      … y {len(acciones) - 25} más")
 
 
 def _si_no(valor: bool) -> str:

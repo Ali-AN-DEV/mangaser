@@ -1,0 +1,34 @@
+# Configuración de PRUEBAS (fases 3-5): biblioteca y estado aparte.
+# Cópiala a ~/.config/mangaser/pruebas.toml y úsala con:
+#   mangaser --config ~/.config/mangaser/pruebas.toml check
+
+[general]
+biblioteca = "/mnt/media/MangaPruebas"        # fuera de Komga; visible por Samba
+datos = "~/.local/share/mangaser-pruebas"     # estado aparte: no se mezcla con el real
+max_descargas = 10
+
+[perfiles.normal]
+idiomas = ["es", "es-la", "en"]
+
+# Fase 3: capítulos sueltos. Del 105 al último (unos 6) para ir rápido.
+[[serie]]
+nombre = "Ichi the Witch"
+carpeta = "Ichi the Witch"
+url = "https://mangafire.to/title/w5x17-ichi-the-witch"
+seguir = "desde:105"
+
+# Fase 4: Jaadugar desde cero en tomos. De momento en pausa.
+[[serie]]
+nombre = "Jaadugar"
+carpeta = "A Witch's Life in Mongol"
+url = "https://mangafire.to/title/6wv64-a-witchs-life-in-mongol"
+mangadex = "bcfe1b36-daee-40fd-9984-d9597caf9da7"
+seguir = "pausa"
+
+# Fase 4: serie terminada, solo tomos (solo_tomos aún no hace nada).
+[[serie]]
+nombre = "Tokyo Ghoul"
+carpeta = "Tokyo Ghoul"
+url = "https://mangafire.to/title/511q-tokyo-ghoul"
+seguir = "todo"
+organizar = "solo_tomos"

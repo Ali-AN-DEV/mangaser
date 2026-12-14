@@ -1,4 +1,4 @@
-"""Estado persistente: qué capítulos hay en el almacén y en qué tomo va cada uno.
+"""Estado persistente de cada serie.
 
 Se guarda en JSON con escritura ATÓMICA:
   1. se escribe un archivo .tmp en la misma carpeta,
@@ -15,13 +15,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-RUTA_DATOS_POR_DEFECTO = Path("~/.local/share/mangaser").expanduser()
 VERSION_FORMATO = 1
-
-
-def carpeta_datos() -> Path:
-    """MANGASER_DATA permite usar otra carpeta (útil en pruebas)."""
-    return Path(os.environ.get("MANGASER_DATA", RUTA_DATOS_POR_DEFECTO)).expanduser()
 
 
 class Estado:
@@ -31,10 +25,12 @@ class Estado:
     {
       "version": 1,
       "series": {
-        "jaadugar": {
+        "ichi-the-witch": {
+          "linea_base": 110,                 # solo para seguir = "nuevos"
           "capitulos": {
-            "47": {"idioma": "en", "oficial": false, "fuente": "mangafire",
-                   "id_fuente": "123", "tomo": 7, "fecha": "2026-12-14T10:00:00"}
+            "111": {"idioma": "en", "oficial": false, "fuente": "mangafire",
+                    "id_fuente": "123", "archivo": "Ichi the Witch/Ichi the Witch - Ch. 111.cbz",
+                    "fecha": "2026-12-14T21:00:00"}
           }
         }
       }
@@ -45,11 +41,8 @@ class Estado:
         self.ruta = ruta
         self.datos = datos
 
-    # -- lectura -----------------------------------------------------------
-
     @classmethod
-    def cargar(cls, ruta: Path | None = None) -> "Estado":
-        ruta = ruta or carpeta_datos() / "estado.json"
+    def cargar(cls, ruta: Path) -> "Estado":
         try:
             datos = json.loads(ruta.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -60,15 +53,32 @@ class Estado:
             )
         return cls(ruta, datos)
 
-    def capitulos(self, clave_serie: str) -> dict[str, dict[str, Any]]:
-        """Capítulos de una serie en el almacén: {"47": {...}, ...}."""
-        return self.datos["series"].get(clave_serie, {}).get("capitulos", {})
+    # -- lectura -----------------------------------------------------------
 
-    def ultimo_capitulo(self, clave_serie: str) -> float | None:
-        numeros = [float(n) for n in self.capitulos(clave_serie)]
+    def serie(self, clave: str) -> dict[str, Any]:
+        return self.datos["series"].get(clave, {})
+
+    def capitulos(self, clave: str) -> dict[str, dict[str, Any]]:
+        """Capítulos descargados de una serie: {"47": {...}, ...}."""
+        return self.serie(clave).get("capitulos", {})
+
+    def ultimo_capitulo(self, clave: str) -> float | None:
+        numeros = [float(n) for n in self.capitulos(clave)]
         return max(numeros) if numeros else None
 
-    # -- escritura (se usará desde la fase 3) ---------------------------------
+    def linea_base(self, clave: str) -> float | None:
+        return self.serie(clave).get("linea_base")
+
+    # -- escritura -----------------------------------------------------------
+
+    def _serie_editable(self, clave: str) -> dict[str, Any]:
+        return self.datos["series"].setdefault(clave, {})
+
+    def fijar_linea_base(self, clave: str, numero: float) -> None:
+        self._serie_editable(clave)["linea_base"] = numero
+
+    def registrar_capitulo(self, clave: str, texto_numero: str, ficha: dict[str, Any]) -> None:
+        self._serie_editable(clave).setdefault("capitulos", {})[texto_numero] = ficha
 
     def guardar(self) -> None:
         self.ruta.parent.mkdir(parents=True, exist_ok=True)

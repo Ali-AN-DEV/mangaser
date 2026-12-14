@@ -6,7 +6,16 @@ evita errores de modificar algo sin querer desde otro módulo.
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from dataclasses import dataclass, field
+from pathlib import Path
+
+from .seguimiento import Seguimiento
+
+TIPOS = ("manga", "manhwa")
+ORGANIZAR = ("tomos", "solo_tomos", "capitulos")
+ORGANIZAR_POR_TIPO = {"manga": "tomos", "manhwa": "capitulos"}
 
 
 @dataclass(frozen=True)
@@ -18,7 +27,7 @@ class Version:
     """
 
     numero: float          # 47.0, 15.5...
-    idioma: str            # "en", "es-la", "pt-br"...
+    idioma: str            # "en", "es", "es-la", "pt-br"...
     oficial: bool          # True si la fuente la marca como oficial
     fuente: str            # "mangafire"
     id_fuente: str         # identificador dentro de la fuente (para descargarla)
@@ -29,7 +38,8 @@ class Version:
 class Perfil:
     """Preferencias de calidad, como los perfiles de Sonarr."""
 
-    idiomas: tuple[str, ...] = ("es-la", "en")
+    nombre: str = "normal"
+    idiomas: tuple[str, ...] = ("es", "es-la", "en")
     oficial_primero: bool = True
     mejorar: bool = True
 
@@ -40,13 +50,16 @@ class Serie:
 
     nombre: str
     carpeta: str
-    mangafire: str
+    url: str
+    perfil: Perfil
+    seguir: Seguimiento = field(default_factory=Seguimiento)
+    organizar: str = "tomos"
+    tipo: str = "manga"
     mangadex: str = ""
     mangaupdates: str = ""
     anilist: int | None = None
     proteger_adoptados: bool = True
-    tomo_en_curso: int | None = None
-    tengo_hasta: float | None = None   # último capítulo incluido en tus tomos actuales
+    tengo_hasta: float | None = None   # último capítulo que ya tienes (en tus tomos)
 
     @property
     def clave(self) -> str:
@@ -56,8 +69,10 @@ class Serie:
 
 @dataclass(frozen=True)
 class Config:
-    biblioteca: str
-    perfil: Perfil
+    biblioteca: Path
+    datos: Path                        # estado, staging, almacén
+    max_descargas: int
+    perfiles: dict[str, Perfil]
     series: tuple[Serie, ...] = field(default_factory=tuple)
 
     def buscar(self, texto: str) -> Serie:
@@ -66,14 +81,18 @@ class Config:
         for serie in self.series:
             if serie.clave == objetivo:
                 return serie
+        # Si no es exacto, vale un trozo del nombre siempre que solo encaje una serie.
+        parecidas = [s for s in self.series if objetivo and objetivo in s.clave]
+        if len(parecidas) == 1:
+            return parecidas[0]
+        if parecidas:
+            nombres = ", ".join(s.nombre for s in parecidas)
+            raise KeyError(f"«{texto}» encaja con varias series: {nombres}. Sé más concreto.")
         raise KeyError(f"No sigo ninguna serie llamada «{texto}».")
 
 
 def slug(texto: str) -> str:
     """'A Witch's Life in Mongol' -> 'a-witchs-life-in-mongol'."""
-    import re
-    import unicodedata
-
     sin_tildes = (
         unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode("ascii")
     )
@@ -84,3 +103,20 @@ def slug(texto: str) -> str:
 def formato_numero(n: float) -> str:
     """47.0 -> '47'; 15.5 -> '15.5'."""
     return str(int(n)) if float(n).is_integer() else str(n)
+
+
+def numero_en_archivo(n: float) -> str:
+    """Número con ceros a la izquierda para que se ordene bien: 47 -> '047', 15.5 -> '015.5'."""
+    entero = int(n)
+    texto = f"{entero:03d}"
+    if not float(n).is_integer():
+        texto += formato_numero(n)[len(str(entero)):]
+    return texto
+
+
+def numero_normal(n: float) -> bool:
+    """Descarta numeraciones raras como 9.001…9.134 (vistas en Tokyo Ghoul).
+
+    Se aceptan enteros y decimales de una cifra (15.5, 46.5, 19.1): los extras habituales.
+    """
+    return round(n, 1) == n

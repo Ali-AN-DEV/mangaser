@@ -1,35 +1,58 @@
-import tomllib
 import unittest
 from pathlib import Path
 
 from mangaser.config import ConfigError, cargar, desde_dict
 
-EJEMPLO = Path(__file__).resolve().parent.parent / "ejemplos" / "series.toml"
+EJEMPLOS = Path(__file__).resolve().parent.parent / "ejemplos"
 
 
 def base(**serie):
     datos = {
         "nombre": "Jaadugar",
         "carpeta": "A Witch's Life in Mongol",
-        "mangafire": "https://mangafire.to/title/6wv64-a-witchs-life-in-mongol",
+        "url": "https://mangafire.to/title/6wv64-a-witchs-life-in-mongol",
     }
     datos.update(serie)
     return {"general": {"biblioteca": "/mnt/media/Manga"}, "serie": [datos]}
 
 
 class TestConfig(unittest.TestCase):
-    def test_el_ejemplo_del_repositorio_es_valido(self):
-        config = cargar(EJEMPLO)
-        serie = config.series[0]
-        self.assertEqual(serie.clave, "jaadugar")
-        self.assertEqual(serie.tengo_hasta, 46.0)
-        self.assertEqual(serie.tomo_en_curso, 7)
-        self.assertEqual(config.perfil.idiomas, ("es-la", "en"))
+    def test_los_ejemplos_del_repositorio_son_validos(self):
+        real = cargar(EJEMPLOS / "series.toml")
+        self.assertEqual(real.series[0].clave, "jaadugar")
+        self.assertEqual(real.series[0].tengo_hasta, 46.0)
+        self.assertEqual(real.perfiles["normal"].idiomas, ("es", "es-la", "en"))
+        pruebas = cargar(EJEMPLOS / "pruebas.toml")
+        self.assertEqual(str(pruebas.biblioteca), "/mnt/media/MangaPruebas")
+        self.assertEqual([s.organizar for s in pruebas.series], ["tomos", "tomos", "solo_tomos"])
 
     def test_valores_por_defecto(self):
         config = desde_dict(base())
-        self.assertTrue(config.series[0].proteger_adoptados)
-        self.assertTrue(config.perfil.mejorar)
+        serie = config.series[0]
+        self.assertEqual((str(serie.seguir), serie.organizar, serie.tipo, serie.perfil.nombre),
+                         ("nuevos", "tomos", "manga", "normal"))
+        self.assertTrue(serie.proteger_adoptados)
+        self.assertEqual(config.max_descargas, 20)
+
+    def test_manhwa_organiza_por_capitulos_por_defecto(self):
+        self.assertEqual(desde_dict(base(tipo="manhwa")).series[0].organizar, "capitulos")
+
+    def test_perfil_inexistente(self):
+        with self.assertRaisesRegex(ConfigError, "no existe el perfil"):
+            desde_dict(base(perfil="raro"))
+
+    def test_perfil_con_nombre(self):
+        datos = base(perfil="solo_ingles")
+        datos["perfiles"] = {"solo_ingles": {"idiomas": ["en"]}}
+        self.assertEqual(desde_dict(datos).series[0].perfil.idiomas, ("en",))
+
+    def test_seguir_invalido(self):
+        with self.assertRaisesRegex(ConfigError, "seguir"):
+            desde_dict(base(seguir="algunos"))
+
+    def test_clave_antigua_mangafire_explica_el_cambio(self):
+        with self.assertRaisesRegex(ConfigError, 'ahora se llama "url"'):
+            desde_dict(base(mangafire="https://mangafire.to/title/x"))
 
     def test_clave_desconocida_es_error(self):
         with self.assertRaisesRegex(ConfigError, "mangadx"):
@@ -37,11 +60,11 @@ class TestConfig(unittest.TestCase):
 
     def test_carpeta_con_ruta_es_error(self):
         with self.assertRaisesRegex(ConfigError, "carpeta"):
-            desde_dict(base(carpeta="/mnt/media/Manga/Jaadugar"))
+            desde_dict(base(carpeta="../Jaadugar"))
 
-    def test_url_que_no_es_de_mangafire(self):
-        with self.assertRaisesRegex(ConfigError, "mangafire"):
-            desde_dict(base(mangafire="https://otra.web/x"))
+    def test_organizar_invalido(self):
+        with self.assertRaisesRegex(ConfigError, "organizar"):
+            desde_dict(base(organizar="volumenes"))
 
     def test_booleano_entre_comillas_es_error(self):
         with self.assertRaisesRegex(ConfigError, "true o false"):
@@ -53,17 +76,25 @@ class TestConfig(unittest.TestCase):
         with self.assertRaisesRegex(ConfigError, "repetidas"):
             desde_dict(datos)
 
-    def test_falta_biblioteca(self):
-        with self.assertRaisesRegex(ConfigError, "biblioteca"):
-            desde_dict({"serie": []})
+    def test_biblioteca_relativa(self):
+        datos = base()
+        datos["general"]["biblioteca"] = "Manga"
+        with self.assertRaisesRegex(ConfigError, "absoluta"):
+            desde_dict(datos)
+
+    def test_buscar_por_trozo_del_nombre(self):
+        datos = base()
+        datos["serie"].append({"nombre": "Tokyo Ghoul", "carpeta": "Tokyo Ghoul",
+                               "url": "https://mangafire.to/title/511q-tokyo-ghoul"})
+        config = desde_dict(datos)
+        self.assertEqual(config.buscar("tokyo").nombre, "Tokyo Ghoul")
+        self.assertEqual(config.buscar("JAADUGAR").nombre, "Jaadugar")
+        with self.assertRaises(KeyError):
+            config.buscar("one piece")
 
     def test_archivo_inexistente(self):
         with self.assertRaisesRegex(ConfigError, "No existe"):
             cargar(Path("/no/existe/series.toml"))
-
-    def test_toml_roto(self):
-        with self.assertRaises(tomllib.TOMLDecodeError):
-            tomllib.loads("[general\n")
 
 
 if __name__ == "__main__":

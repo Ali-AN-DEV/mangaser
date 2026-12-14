@@ -28,6 +28,6 @@ class Fuente(ABC):
     def listar_versiones(self, serie: Serie) -> list[Version]:
         """Todas las versiones de todos los capítulos, en todos los idiomas."""
 
-    def descargar(self, version: Version, destino: Path) -> Path:
-        """Descarga una versión como CBZ en `destino`. Se implementa en la fase 3."""
-        raise NotImplementedError
+    @abstractmethod
+    def descargar(self, serie: Serie, version: Version, destino: Path) -> None:
+        """Descarga una versión como CBZ exactamente en la ruta `destino`."""

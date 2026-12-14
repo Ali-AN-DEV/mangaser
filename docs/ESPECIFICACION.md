@@ -1,17 +1,19 @@
 # mangaser — Especificación
 
-Versión 0.3 · 14-dic-2026
+Versión 0.4 · 14-dic-2026
 
 ## Objetivo
 
-Hacer con el manga en emisión lo que Sonarr hace con las series:
+Hacer con el manga (y más adelante con el manhwa y las novelas) lo que Sonarr hace con las series:
 
-- seguir cada serie;
-- descargar los capítulos nuevos en cuanto salen;
-- organizarlos en **tomos** legibles de un tirón;
-- **sustituir lo descargado por versiones mejores** cuando aparezcan, según un perfil de preferencias.
+- seguir cada serie **según lo que te interese de ella**;
+- descargar lo nuevo;
+- organizarlo en la biblioteca;
+- **sustituir lo descargado por versiones mejores** según un perfil.
 
 Todo con un proceso que se ejecuta unos segundos cada hora y no deja nada en marcha.
+
+**Diseño:** pocas piezas independientes que se combinan. Un caso nuevo debe resolverse con una línea en `series.toml` o con un módulo nuevo, sin tocar el resto.
 
 ## Principios
 
@@ -55,47 +57,73 @@ Todo con un proceso que se ejecuta unos segundos cada hora y no deja nada en mar
 
 Todo está en el mismo disco (`/dev/sda2`), así que mover o renombrar es instantáneo y atómico.
 
-## Modelo: almacén y biblioteca
+## Las cuatro decisiones de cada serie
 
-La idea central viene del *arr: **lo descargado y lo que lees son cosas distintas.**
+Cada serie se describe con cuatro ejes independientes. Todos tienen valores por defecto, así que una serie normal solo necesita `nombre`, `carpeta` y `url`.
 
-- **Almacén:** los capítulos descargados, cada uno con su ficha (idioma, oficial o no, fuente, número de páginas). Es la materia prima.
-- **Biblioteca:** los tomos que lees, **construidos** a partir del almacén. Como son un resultado, se pueden reconstruir cuando haga falta.
+### 1. `seguir`: qué capítulos interesan (como "Monitor" en Sonarr)
 
-Al mejorar un capítulo se sustituye en el almacén y se reconstruye el tomo que lo contiene. Los capítulos de los tomos ya cerrados se pueden quitar del almacén para ahorrar espacio, porque si hace falta mejorarlos se vuelven a descargar.
+| Valor | Significado | Ejemplo de uso |
+|---|---|---|
+| `"nuevos"` (por defecto) | Solo los que salgan a partir de ahora (o desde `tengo_hasta`) | Una serie que ya tienes al día |
+| `"todo"` | Todos, desde el capítulo 1 | Empezar una serie desde cero |
+| `"desde:120"` | Del capítulo 120 en adelante | Seguir una serie larga por donde vas |
+| `"lista:1-10,35"` | Solo esos capítulos (más los nuevos, si se añade `+nuevos`: `"lista:1-10+nuevos"`) | Capítulos concretos |
+| `"pausa"` | Nada (se mantiene en la configuración) | Una serie aparcada |
 
-## Organización en la biblioteca
+### 2. `organizar`: cómo queda en la biblioteca
+
+| Valor | Significado | Para |
+|---|---|---|
+| `"tomos"` (por defecto en manga) | **Capítulos sueltos** hasta que sale el tomo oficial; entonces se **envuelven en el tomo** y los sueltos van a la papelera | Manga en emisión |
+| `"solo_tomos"` | No deja capítulos sueltos: solo construye o descarga **tomos ya publicados** | "Quiero los tomos, no los capítulos" |
+| `"capitulos"` | Siempre capítulos sueltos, sin tomos | Manhwa o webtoon (no suelen tener tomos) |
+
+### 3. `perfil`: qué versión es mejor (como los perfiles de calidad)
+
+Perfiles con nombre en `[perfiles.<nombre>]`. Cada serie elige uno (por defecto, `"normal"`).
+
+### 4. `tipo`: qué es
+
+| Valor | Efecto |
+|---|---|
+| `"manga"` (por defecto) | CBZ, lectura de derecha a izquierda (`Manga=YesAndRightToLeft` en ComicInfo) |
+| `"manhwa"` | CBZ, lectura de izquierda a derecha y en vertical; por defecto `organizar = "capitulos"` |
+| `"novela"` (futuro) | EPUB, con otra fuente y otro constructor |
+
+## Arquitectura: planificar y ejecutar
+
+El corazón del programa separa **decidir** de **hacer**:
 
 ```
-/mnt/media/Manga/A Witch's Life in Mongol/
-  ... - Volume 01.cbz … Volume 06.cbz   ← tomos CERRADOS (confirmados)
-  ... - Volume 07.cbz                     ← tomo EN CURSO: crece con cada capítulo nuevo
+fuente.listar()  ──┐
+estado actual    ──┼──▶  planificar()  ──▶  lista de ACCIONES  ──▶  ejecutar()
+series.toml      ──┘    (función pura)      (Descargar cap. 47,      (descarga, construye,
+                                             Construir tomo 7,        mueve a la papelera,
+                                             Papelera caps. 43-49)    guarda el estado)
 ```
 
-- **Siempre hay como mucho un tomo en curso**: el siguiente al último cerrado. Su número se sabe aunque aún no se sepa qué capítulos tendrá.
-- Cada capítulo nuevo **se añade al final** del tomo en curso, y el archivo **mantiene su nombre**:
-  - en el Kobo, KOReader conserva tu página aunque vuelvas a descargar el archivo;
-  - con la sincronización por nombre de archivo, el progreso también se mantiene entre dispositivos (ver Riesgos).
-- El ComicInfo del tomo en curso lo indica en el título, por ejemplo `Title = "Tomo 7 (en curso: caps. 43–47)"`. Así se ve en Komga.
-- **Al cerrarse el tomo**, se ajusta su contenido al reparto real. Si llevaba capítulos de más, esos pasan al principio del siguiente tomo en curso. El nombre no cambia.
+- **`planificar`** no toca nada: recibe datos y devuelve una lista de acciones. Es fácil de probar con datos simulados y es exactamente lo que muestra `--dry-run`.
+- **`ejecutar`** solo sabe aplicar acciones sencillas, una a una, guardando el estado tras cada una. Si se corta a mitad, la siguiente ejecución continúa donde se quedó.
 
-## Perfil de calidad (como en el *arr)
+### Piezas intercambiables (un módulo por variante)
 
-```toml
-[perfil]
-idiomas = ["es-la", "en"]      # orden de preferencia
-oficial_primero = true         # entre dos versiones en el mismo idioma
-mejorar = true                 # sustituir por versiones mejores cuando aparezcan
-```
+| Pieza | Interfaz | Implementaciones |
+|---|---|---|
+| **Fuentes** (`fuentes/`) | `disponible()`, `listar_versiones()`, `descargar()` | `mangafire` (hoy). Se elige sola **por el dominio de `url`** |
+| **Organizadores** (`organizadores/`) | `planificar(serie, estado, disponibles, tomos_publicados) -> acciones` | `tomos`, `solo_tomos`, `capitulos` |
+| **Metadatos** (`metadatos/`) | Reparto en tomos, tomos publicados, ID | `mangadex` (reparto), `mangaupdates` (tomos publicados) |
+| **Constructores** (`constructores/`) | Crear el archivo final | `cbz` (hoy), `epub` (novelas, futuro) |
 
-**Puntuación de cada versión de un capítulo:** primero el idioma (según su posición en la lista) y después si es oficial. Que salga primero no da puntos.
+Para añadir una web nueva: un archivo en `fuentes/`. Para el manhwa: valores por defecto distintos según `tipo`. Para las novelas: una fuente y un constructor nuevos. **El resto no cambia.**
 
-**Para descargar:** se coge **la primera versión disponible**, aunque no sea la mejor del perfil. Lo que importa es leer cuanto antes.
+## Almacén y biblioteca
 
-**Para mejorar:**
-- **Tomo en curso:** cada capítulo se mejora por separado. Se permite mezclar idiomas, porque es temporal.
-- **Tomo cerrado:** todo el tomo en **un solo idioma**, el mejor que tenga **todos** sus capítulos. Si aparece uno mejor y completo (por ejemplo, el tomo entero oficial o en es-la), se reconstruye.
-- Los tomos **adoptados y protegidos** no se mejoran.
+- **Estado** (`estado.json`): la ficha de cada capítulo descargado (idioma, oficial, fuente, archivo, páginas).
+- **Almacén** (`~/.local/share/mangaser/almacen/`): solo para `solo_tomos`, que necesita los capítulos fuera de la biblioteca hasta construir el tomo. En `tomos` y `capitulos`, los propios capítulos sueltos de la biblioteca hacen de almacén.
+- **Biblioteca:** lo que lees:
+  - capítulos sueltos: `<carpeta> - Ch. 047.cbz`, con ComicInfo `Number=47`, que Komga ordena después del último tomo;
+  - tomos: `<carpeta> - Volume 07.cbz`.
 
 ## Configuración (ejemplo)
 
@@ -103,48 +131,57 @@ mejorar = true                 # sustituir por versiones mejores cuando aparezca
 [general]
 biblioteca = "/mnt/media/Manga"
 
-[perfil]
-idiomas = ["es-la", "en"]
+[perfiles.normal]
+idiomas = ["es-la", "en"]      # orden de preferencia
 oficial_primero = true
 mejorar = true
 
-[[serie]]
+[perfiles.solo_ingles]
+idiomas = ["en"]
+
+[[serie]]                       # en emisión, ya tengo hasta el 46
 nombre = "Jaadugar"
-carpeta = "A Witch's Life in Mongol"   # nombre EXACTO de la carpeta
-mangafire = "https://mangafire.to/title/6wv64-a-witchs-life-in-mongol"
+carpeta = "A Witch's Life in Mongol"
+url = "https://mangafire.to/title/6wv64-a-witchs-life-in-mongol"
 mangadex = "bcfe1b36-daee-40fd-9984-d9597caf9da7"
-mangaupdates = ""                      # se rellena con `mangaser add`
-anilist = 158672
-proteger_adoptados = true              # los tomos 1–6 actuales no se tocan
-tomo_en_curso = 7                      # tu tomo 7 (caps. 43–46) pasa a ser el tomo en curso
-tengo_hasta = 46                       # último capítulo incluido en tus tomos actuales
+tengo_hasta = 46
+
+[[serie]]                       # en emisión, desde cero
+nombre = "Ichi the Witch"
+carpeta = "Ichi the Witch"
+url = "https://mangafire.to/title/w5x17-ichi-the-witch"
+seguir = "todo"
+
+[[serie]]                       # terminada: solo los tomos
+nombre = "Tokyo Ghoul"
+carpeta = "Tokyo Ghoul"
+url = "https://mangafire.to/title/511q-tokyo-ghoul"
+seguir = "todo"
+organizar = "solo_tomos"
 ```
 
 El ejemplo completo y comentado está en `ejemplos/series.toml`.
 
-## Ciclo de una serie
+## Ciclo de una serie (`organizar = "tomos"`)
 
-### Cada hora: capítulos y mejoras
+### Cada hora
 
-1. Se comprueba rápidamente si la fuente responde (unos 15 s como máximo). Si no responde, por ejemplo por un bloqueo de LaLiga, se reintenta a la hora siguiente sin considerarlo un error.
-2. Se piden todas las versiones de cada capítulo, en todos los idiomas.
-3. **Capítulos nuevos** (número mayor que el último que hay): se descargan al almacén y se añaden al final del tomo en curso.
-4. **Mejoras** (si `mejorar = true`): según las reglas del perfil.
+1. Se comprueba en unos segundos si la fuente responde. Si no responde (bloqueo de LaLiga, caída), se reintenta a la hora siguiente sin considerarlo un error.
+2. Se listan todas las versiones de los capítulos que interesan según `seguir`.
+3. **Capítulo nuevo:** se descarga la mejor versión disponible en ese momento y queda **suelto** en la biblioteca.
+4. **Mejoras** (si el perfil lo permite): un capítulo suelto se sustituye en cuanto aparece una versión mejor. Un tomo se sustituye solo si aparece un idioma mejor con **todos** sus capítulos. Los tomos adoptados y protegidos no se tocan.
 5. Komga escanea la biblioteca. Se envía un **resumen** a Discord si hubo novedades y, siempre, el latido a Kuma.
 
-### Una vez al día: cierre de tomos (automático)
+### Una vez al día: tomos publicados
 
-1. **MangaUpdates** dice cuántos tomos hay publicados en Japón.
-2. **MangaDex** (`aggregate`) dice qué capítulos forman cada tomo.
-3. El tomo en curso N se **cierra automáticamente** cuando se cumplen las dos condiciones:
-   - MangaUpdates indica que el tomo N está publicado, **y**
-   - MangaDex le asigna capítulos al tomo N **y** al menos uno al N+1. Esto garantiza que el tomo N está completo: la fase 1 demostró que el último tomo de MangaDex puede ser una suposición.
-4. **Al cerrarlo:**
-   - se reconstruye con el reparto real, con nombre y ComicInfo `Volume=N` definitivos;
-   - los capítulos sobrantes pasan al tomo N+1, que queda en curso;
+1. **MangaUpdates** indica cuántos tomos hay publicados en Japón; **MangaDex** (`aggregate`), qué capítulos forman cada tomo.
+2. El tomo N se **construye** cuando MangaUpdates lo da por publicado **y** MangaDex asigna capítulos al tomo N **y** al menos uno al N+1. La segunda condición garantiza que el reparto del tomo N está completo (en la fase 1, el último tomo de MangaDex resultó ser una suposición).
+3. **Al construirlo:**
+   - se juntan sus capítulos en un solo idioma (el mejor que esté completo) en `<carpeta> - Volume NN.cbz`;
+   - los capítulos sueltos de ese tomo van a la papelera;
    - Komf pone la portada.
-5. **Si no se cumplen las dos condiciones, no pasa nada malo:** el tomo sigue en curso y se puede leer igual. Cerrarlo solo ajusta dónde empieza y dónde acaba.
-6. **Comando manual** por si las fuentes nunca llegan a coincidir: `mangaser tomo <serie> <N> --caps 43-49`.
+4. **Si las fuentes no coinciden, no se construye nada:** los capítulos siguen sueltos y se pueden leer igual.
+5. **Comando manual** por si nunca llegan a coincidir: `mangaser tomo <serie> <N> --caps 43-49`.
 
 ## Fuente de capítulos intercambiable
 
@@ -154,18 +191,19 @@ Las webs de scanlation cierran o cambian a menudo:
 
 Por eso la fuente es un módulo con una interfaz fija:
 - `disponible()`: si responde;
-- `listar_capitulos(serie)`: todas las versiones, con su idioma y su tipo;
+- `listar_versiones(serie)`: todas las versiones, con su idioma y su tipo;
 - `descargar(version, destino)`.
 
-MangaFire (a través de mangafire-dl) es la primera implementación.
+MangaFire (a través de mangafire-dl) es la primera implementación. La fuente se elige por el dominio de `url`.
 
 ## Comandos
 
 ```
 mangaser add <URL>              # detecta título, idiomas e ID; copia de seguridad; adopta la carpeta
-mangaser list                   # serie, tomo en curso, último capítulo, idiomas, mejoras pendientes
-mangaser check [serie]          # qué hay nuevo o mejorable (solo lectura, nunca cambia nada)
-mangaser run [--dry-run]        # lo que ejecuta el timer
+mangaser list                   # series con su modo (seguir/organizar/perfil) y su último capítulo (sin conexión)
+mangaser check [serie]          # qué hay en la fuente y el PLAN de acciones (solo lectura)
+mangaser run [serie] [--max N]  # ejecutar el plan (lo que hará el timer)
+mangaser --config otra.toml ... # otra configuración (p. ej. la de pruebas)
 mangaser tomo <serie> <N> ...   # cierre manual de un tomo
 mangaser remove <serie>         # deja de seguirla (no borra archivos)
 ```
@@ -182,22 +220,23 @@ mangaser remove <serie>         # deja de seguirla (no borra archivos)
 | Riesgo | Mitigación |
 |---|---|
 | La fuente cambia, cierra o la bloquea LaLiga | Fuente intercambiable, reintento cada hora y aviso de Kuma solo tras 24 horas sin una ejecución correcta |
-| Sincronización entre dispositivos al ampliar un tomo | En el Kobo, el progreso local se conserva (la carpeta `.sdr` va por ruta). Entre dispositivos, la coincidencia **binaria** cambia con cada ampliación; la coincidencia **por nombre de archivo** no. Hay que comprobar que Readest admite la coincidencia por nombre antes de cambiarla |
 | Komga, al detectar que el archivo cambió, podría reiniciar el progreso de ese libro | Se comprueba en la fase 3 con la biblioteca de pruebas |
-| Komf podría poner una portada que no corresponde a un tomo en curso | Se comprueba en la fase 6 |
-| Cierre de un tomo con un reparto erróneo | Doble condición (MangaUpdates más el tomo N+1 en MangaDex); el tomo sigue siendo legible aunque no se cierre |
+| Komf podría intentar poner portadas de tomo a los capítulos sueltos | Se comprueba en la fase 6 |
+| Construir un tomo con un reparto erróneo | Doble condición (MangaUpdates más el tomo N+1 en MangaDex); mientras tanto, los capítulos siguen sueltos y legibles |
 | Perder tomos curados a mano | Copia de seguridad al adoptar la carpeta, más `proteger_adoptados = true` |
 | Secretos en un repositorio público | `.env` y configuración fuera del repositorio, más `.gitignore` |
 
 ## Fases
 
+Cada fase deja algo que ya funciona.
+
 | Fase | Contenido | ¿Cambia algo? |
 |---|---|---|
 | 0 ✅ | Preparativos: Python, venv, git, repositorio en GitHub | No |
 | 1 ✅ | Sondeo: MangaFire como librería y `aggregate` de MangaDex | No |
-| 2 ✅ | Núcleo de solo lectura: `config`, `estado`, fuente MangaFire (con comprobación de bloqueo), `mangadex`, `list`, `check` | No |
-| 3 | Almacén y construcción de tomos (en curso y cerrados) con ComicInfo, en la **biblioteca de pruebas** | Solo en la carpeta de pruebas |
-| 4 | Perfil de calidad y mejoras | Solo en la carpeta de pruebas |
-| 5 | MangaUpdates y cierre automático de tomos | Solo en la carpeta de pruebas |
-| 6 | Paso a la biblioteca real: `add` con copia de seguridad, escaneo de Komga, Discord, Kuma y timer de systemd | Sí |
-| — | Proyecto B: taller con interfaz en el PC | Más adelante |
+| 2 ✅ | Núcleo de solo lectura: configuración, estado, perfil, fuente MangaFire, `list`, `check` | No |
+| 3 ✅ | Configuración 0.4 (`url`, `seguir`, `organizar`, `perfiles`, `tipo`), arquitectura planificar → ejecutar, descarga de capítulos sueltos con ComicInfo, `plan` y `run`. Pruebas con Ichi the Witch en `/mnt/media/MangaPruebas` (`ejemplos/pruebas.toml`) | Solo en la carpeta de pruebas |
+| 4 | Tomos: MangaUpdates, construcción de tomos a partir de capítulos y `solo_tomos`. Pruebas: Jaadugar desde cero y Tokyo Ghoul | Solo en la carpeta de pruebas |
+| 5 | Mejoras (sustituir por versiones mejores) | Solo en la carpeta de pruebas |
+| 6 | Paso a la biblioteca real: `add` con copia de seguridad, escaneo de Komga, Discord, Kuma y timer | Sí |
+| — | `tipo = "manhwa"`, novelas, proyecto B (interfaz en el PC) | Más adelante |

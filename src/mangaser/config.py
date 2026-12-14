@@ -13,9 +13,11 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from .modelos import Config, Perfil, Serie
+from .modelos import ORGANIZAR, ORGANIZAR_POR_TIPO, TIPOS, Config, Perfil, Serie
+from .seguimiento import SeguimientoError, interpretar
 
 RUTA_POR_DEFECTO = Path("~/.config/mangaser/series.toml").expanduser()
+DATOS_POR_DEFECTO = "~/.local/share/mangaser"
 
 
 class ConfigError(Exception):
@@ -23,7 +25,7 @@ class ConfigError(Exception):
 
 
 def ruta_config() -> Path:
-    """La variable de entorno MANGASER_CONFIG permite usar otra ruta (útil en pruebas)."""
+    """La variable de entorno MANGASER_CONFIG permite usar otra ruta."""
     return Path(os.environ.get("MANGASER_CONFIG", RUTA_POR_DEFECTO)).expanduser()
 
 
@@ -42,36 +44,53 @@ def cargar(ruta: Path | None = None) -> Config:
 
 
 def desde_dict(datos: dict[str, Any]) -> Config:
-    _solo_claves(datos, {"general", "perfil", "serie"}, "el archivo")
+    _solo_claves(datos, {"general", "perfiles", "serie"}, "el archivo")
 
     general = datos.get("general", {})
-    _solo_claves(general, {"biblioteca"}, "[general]")
-    biblioteca = _texto(general, "biblioteca", "[general]", obligatorio=True)
+    _solo_claves(general, {"biblioteca", "datos", "max_descargas"}, "[general]")
+    biblioteca = Path(_texto(general, "biblioteca", "[general]", obligatorio=True)).expanduser()
+    if not biblioteca.is_absolute():
+        raise ConfigError('[general]: "biblioteca" debe ser una ruta absoluta (/mnt/media/...)')
+    datos_dir = Path(_texto(general, "datos", "[general]") or DATOS_POR_DEFECTO).expanduser()
+    max_descargas = general.get("max_descargas", 20)
+    if not isinstance(max_descargas, int) or isinstance(max_descargas, bool) or max_descargas < 1:
+        raise ConfigError('[general]: "max_descargas" debe ser un número entero ≥ 1')
 
-    perfil = _perfil(datos.get("perfil", {}))
+    perfiles = {
+        nombre: _perfil(nombre, valores)
+        for nombre, valores in _dict(datos.get("perfiles", {}), "[perfiles]").items()
+    }
+    perfiles.setdefault("normal", Perfil())
 
     series = tuple(
-        _serie(s, posicion) for posicion, s in enumerate(datos.get("serie", []), 1)
+        _serie(s, posicion, perfiles) for posicion, s in enumerate(datos.get("serie", []), 1)
     )
     claves = [s.clave for s in series]
     repetidas = {c for c in claves if claves.count(c) > 1}
     if repetidas:
         raise ConfigError(f"Hay series repetidas: {', '.join(sorted(repetidas))}")
 
-    return Config(biblioteca=biblioteca, perfil=perfil, series=series)
+    return Config(
+        biblioteca=biblioteca,
+        datos=datos_dir,
+        max_descargas=max_descargas,
+        perfiles=perfiles,
+        series=series,
+    )
 
 
 # --------------------------------------------------------------------------
 
-def _perfil(datos: dict[str, Any]) -> Perfil:
-    donde = "[perfil]"
+def _perfil(nombre: str, datos: Any) -> Perfil:
+    donde = f"[perfiles.{nombre}]"
     _solo_claves(datos, {"idiomas", "oficial_primero", "mejorar"}, donde)
     idiomas = datos.get("idiomas", list(Perfil.idiomas))
     if not isinstance(idiomas, list) or not idiomas or not all(
         isinstance(i, str) and i for i in idiomas
     ):
-        raise ConfigError(f'{donde}: "idiomas" debe ser una lista como ["es-la", "en"]')
+        raise ConfigError(f'{donde}: "idiomas" debe ser una lista como ["es", "en"]')
     return Perfil(
+        nombre=nombre,
         idiomas=tuple(idiomas),
         oficial_primero=_booleano(datos, "oficial_primero", donde, Perfil.oficial_primero),
         mejorar=_booleano(datos, "mejorar", donde, Perfil.mejorar),
@@ -79,32 +98,50 @@ def _perfil(datos: dict[str, Any]) -> Perfil:
 
 
 _CLAVES_SERIE = {
-    "nombre", "carpeta", "mangafire", "mangadex", "mangaupdates", "anilist",
-    "proteger_adoptados", "tomo_en_curso", "tengo_hasta",
+    "nombre", "carpeta", "url", "seguir", "organizar", "perfil", "tipo",
+    "mangadex", "mangaupdates", "anilist", "proteger_adoptados", "tengo_hasta",
 }
 
 
-def _serie(datos: dict[str, Any], posicion: int) -> Serie:
+def _serie(datos: Any, posicion: int, perfiles: dict[str, Perfil]) -> Serie:
     donde = f"[[serie]] nº {posicion}"
+    _dict(datos, donde)
     nombre = _texto(datos, "nombre", donde, obligatorio=True)
     donde = f"[[serie]] «{nombre}»"
+    if "mangafire" in datos:
+        raise ConfigError(f'{donde}: "mangafire" ahora se llama "url" (desde la versión 0.4)')
     _solo_claves(datos, _CLAVES_SERIE, donde)
 
     carpeta = _texto(datos, "carpeta", donde, obligatorio=True)
     if "/" in carpeta or carpeta in (".", ".."):
         raise ConfigError(f'{donde}: "carpeta" es solo el nombre de la carpeta, sin rutas')
 
-    mangafire = _texto(datos, "mangafire", donde, obligatorio=True)
-    if not mangafire.startswith("https://mangafire.to/title/"):
-        raise ConfigError(f'{donde}: "mangafire" debe ser una URL https://mangafire.to/title/...')
+    url = _texto(datos, "url", donde, obligatorio=True)
+    if not url.startswith("https://"):
+        raise ConfigError(f'{donde}: "url" debe empezar por https://')
+
+    tipo = _texto(datos, "tipo", donde) or "manga"
+    if tipo not in TIPOS:
+        raise ConfigError(f'{donde}: "tipo" debe ser uno de: {", ".join(TIPOS)}')
+
+    organizar = _texto(datos, "organizar", donde) or ORGANIZAR_POR_TIPO[tipo]
+    if organizar not in ORGANIZAR:
+        raise ConfigError(f'{donde}: "organizar" debe ser uno de: {", ".join(ORGANIZAR)}')
+
+    nombre_perfil = _texto(datos, "perfil", donde) or "normal"
+    if nombre_perfil not in perfiles:
+        raise ConfigError(
+            f'{donde}: no existe el perfil "{nombre_perfil}". Hay: {", ".join(sorted(perfiles))}'
+        )
+
+    try:
+        seguir = interpretar(_texto(datos, "seguir", donde) or "nuevos")
+    except SeguimientoError as error:
+        raise ConfigError(f'{donde}: "seguir": {error}') from None
 
     anilist = datos.get("anilist")
     if anilist is not None and (not isinstance(anilist, int) or isinstance(anilist, bool)):
         raise ConfigError(f'{donde}: "anilist" debe ser un número')
-
-    tomo = datos.get("tomo_en_curso")
-    if tomo is not None and (not isinstance(tomo, int) or isinstance(tomo, bool) or tomo < 1):
-        raise ConfigError(f'{donde}: "tomo_en_curso" debe ser un número entero ≥ 1')
 
     tengo = datos.get("tengo_hasta")
     if tengo is not None and (not isinstance(tengo, (int, float)) or isinstance(tengo, bool)):
@@ -113,19 +150,27 @@ def _serie(datos: dict[str, Any], posicion: int) -> Serie:
     return Serie(
         nombre=nombre,
         carpeta=carpeta,
-        mangafire=mangafire,
+        url=url,
+        perfil=perfiles[nombre_perfil],
+        seguir=seguir,
+        organizar=organizar,
+        tipo=tipo,
         mangadex=_texto(datos, "mangadex", donde),
         mangaupdates=_texto(datos, "mangaupdates", donde),
         anilist=anilist,
         proteger_adoptados=_booleano(datos, "proteger_adoptados", donde, True),
-        tomo_en_curso=tomo,
         tengo_hasta=float(tengo) if tengo is not None else None,
     )
 
 
-def _solo_claves(datos: Any, permitidas: set[str], donde: str) -> None:
+def _dict(datos: Any, donde: str) -> dict:
     if not isinstance(datos, dict):
         raise ConfigError(f"{donde}: formato incorrecto")
+    return datos
+
+
+def _solo_claves(datos: Any, permitidas: set[str], donde: str) -> None:
+    _dict(datos, donde)
     sobran = set(datos) - permitidas
     if sobran:
         raise ConfigError(
