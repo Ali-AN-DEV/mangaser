@@ -1,0 +1,21 @@
+# Configuración de mangaser.
+# Cópiala a ~/.config/mangaser/series.toml y edítala allí (fuera del repositorio).
+
+[general]
+biblioteca = "/mnt/media/Manga"
+
+[perfil]
+idiomas = ["es-la", "en"]     # orden de preferencia (el primero es el mejor)
+oficial_primero = true        # entre dos versiones del mismo idioma, la oficial
+mejorar = true                # sustituir por versiones mejores cuando aparezcan
+
+# Una sección [[serie]] por cada serie que sigas.
+[[serie]]
+nombre = "Jaadugar"
+carpeta = "A Witch's Life in Mongol"    # nombre EXACTO de la carpeta en la biblioteca
+mangafire = "https://mangafire.to/title/6wv64-a-witchs-life-in-mongol"
+mangadex = "bcfe1b36-daee-40fd-9984-d9597caf9da7"
+anilist = 158672
+proteger_adoptados = true               # tus tomos actuales no se sustituyen
+tomo_en_curso = 7                       # tu tomo 7 (caps. 43-46) es el que irá creciendo
+tengo_hasta = 46                        # último capítulo incluido en tus tomos actuales

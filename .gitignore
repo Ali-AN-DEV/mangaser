@@ -5,6 +5,9 @@
 __pycache__/
 *.pyc
 
+# Metadatos que crea `pip install -e .`
+*.egg-info/
+
 # Secretos: nunca al repositorio
 .env
 

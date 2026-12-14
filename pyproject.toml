@@ -1,0 +1,23 @@
+# Describe el paquete para pip. Con `pip install -e .` se crea el comando
+# `mangaser` dentro del .venv, apuntando directamente al código de src/.
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mangaser"
+version = "0.1.0"
+description = "Sigue manga en emisión y lo organiza en tomos para Komga, al estilo *arr."
+readme = "README.md"
+requires-python = ">=3.11"            # tomllib está en la librería estándar desde 3.11
+dependencies = [
+    "mangafire-dl>=0.6",              # fuente MangaFire (trae requests y gallery-dl)
+    "requests>=2.32",                 # MangaDex, Komga, Discord, Kuma
+]
+
+[project.scripts]
+mangaser = "mangaser.cli:main"        # el comando `mangaser` llama a main() de cli.py
+
+[tool.setuptools.packages.find]
+where = ["src"]
