@@ -59,7 +59,24 @@ Todo está en el mismo disco (`/dev/sda2`), así que mover o renombrar es instan
 
 ## Las cuatro decisiones de cada serie
 
-Cada serie se describe con cuatro ejes independientes. Todos tienen valores por defecto, así que una serie normal solo necesita `nombre`, `carpeta` y `url`.
+Cada serie se describe con cuatro ejes independientes. Todos tienen valores por defecto. Y normalmente **no se escriben a mano**: `mangaser add <URL>` averigua todo y propone el bloque completo.
+
+### Alta automática (`mangaser add <URL>`)
+
+1. **Título** en la fuente.
+2. **MangaDex** (búsqueda por título): ID, estado (en emisión, terminada…), idioma original y, en su campo `links`, los ID de **AniList** (`al`) y **MangaUpdates** (`mu`).
+3. **¿Ya la tienes?** Busca una carpeta con ese título en la biblioteca, ignorando mayúsculas, tildes y signos. Si la encuentra, mira qué tomos o capítulos tiene y, con el reparto de MangaDex, deduce `tengo_hasta`. Por ejemplo, si tienes hasta el tomo 7 y MangaDex dice que acaba en el cap. 46, `tengo_hasta = 46`.
+4. **Ajustes según el caso:**
+
+| Caso | `seguir` | `organizar` |
+|---|---|---|
+| Ya la tienes y se sabe hasta dónde | `todo` + `tengo_hasta` (lo que falte después) | `tomos` |
+| Ya la tienes pero no se sabe hasta dónde | `nuevos` (prudente) | `tomos` |
+| No la tienes, en emisión | `todo` | `tomos` |
+| No la tienes, terminada | `todo` | `solo_tomos` |
+| Original coreano o chino | igual que arriba | `capitulos` (`tipo = "manhwa"`) |
+
+5. Muestra el bloque, pide confirmación (o no, con `--si`) y lo **añade al final de `series.toml`** sin tocar el resto. Antes guarda una copia `.bak` y comprueba que el resultado sigue siendo una configuración válida.
 
 ### 1. `seguir`: qué capítulos interesan (como "Monitor" en Sonarr)
 
@@ -199,7 +216,8 @@ MangaFire (a través de mangafire-dl) es la primera implementación. La fuente s
 ## Comandos
 
 ```
-mangaser add <URL>              # detecta título, idiomas e ID; copia de seguridad; adopta la carpeta
+mangaser add <URL> [--si]       # alta automática: título, IDs (MangaDex, AniList, MangaUpdates), carpeta
+                                #   existente, hasta dónde la tienes y ajustes según el estado de la serie
 mangaser list                   # series con su modo (seguir/organizar/perfil) y su último capítulo (sin conexión)
 mangaser check [serie]          # qué hay en la fuente y el PLAN de acciones (solo lectura)
 mangaser run [serie] [--max N]  # ejecutar el plan (lo que hará el timer)
@@ -235,8 +253,8 @@ Cada fase deja algo que ya funciona.
 | 0 ✅ | Preparativos: Python, venv, git, repositorio en GitHub | No |
 | 1 ✅ | Sondeo: MangaFire como librería y `aggregate` de MangaDex | No |
 | 2 ✅ | Núcleo de solo lectura: configuración, estado, perfil, fuente MangaFire, `list`, `check` | No |
-| 3 ✅ | Configuración 0.4 (`url`, `seguir`, `organizar`, `perfiles`, `tipo`), arquitectura planificar → ejecutar, descarga de capítulos sueltos con ComicInfo, `plan` y `run`. Pruebas con Ichi the Witch en `/mnt/media/MangaPruebas` (`ejemplos/pruebas.toml`) | Solo en la carpeta de pruebas |
+| 3 ✅ | Configuración 0.4 (`url`, `seguir`, `organizar`, `perfiles`, `tipo`), arquitectura planificar → ejecutar, descarga de capítulos sueltos con ComicInfo, `check`, `run` y **`add`** (alta automática). Pruebas con Ichi the Witch en `/mnt/media/MangaPruebas` (`ejemplos/pruebas.toml`) | Solo en la carpeta de pruebas |
 | 4 | Tomos: MangaUpdates, construcción de tomos a partir de capítulos y `solo_tomos`. Pruebas: Jaadugar desde cero y Tokyo Ghoul | Solo en la carpeta de pruebas |
 | 5 | Mejoras (sustituir por versiones mejores) | Solo en la carpeta de pruebas |
-| 6 | Paso a la biblioteca real: `add` con copia de seguridad, escaneo de Komga, Discord, Kuma y timer | Sí |
+| 6 | Paso a la biblioteca real: copia de seguridad al adoptar, escaneo de Komga, Discord, Kuma y timer | Sí |
 | — | `tipo = "manhwa"`, novelas, proyecto B (interfaz en el PC) | Más adelante |

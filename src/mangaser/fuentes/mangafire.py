@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 from pathlib import Path
 
 import requests
@@ -52,22 +54,7 @@ class MangaFire(Fuente):
         return respuesta.status_code < 500
 
     def listar_versiones(self, serie: Serie) -> list[Version]:
-        manga_id = parse_manga_id(serie.url)
-        try:
-            capitulos = self.api.get_chapters(manga_id, language=None)
-        except requests.RequestException as error:
-            raise FuenteNoDisponible(f"MangaFire: {error}") from error
-        return [
-            Version(
-                numero=float(c.number),
-                idioma=c.language,
-                oficial=(c.type == "official"),
-                fuente=self.nombre,
-                id_fuente=str(c.id),
-                titulo=c.name or "",
-            )
-            for c in capitulos
-        ]
+        return self.listar_por_url(serie.url)
 
     def descargar(self, serie: Serie, version: Version, destino: Path) -> None:
         """Igual que hace mangafire-dl: la URL de lectura del capítulo es <serie>/chapter/<id>.
@@ -77,6 +64,26 @@ class MangaFire(Fuente):
         """
         url = f"{serie.url.rstrip('/')}/chapter/{version.id_fuente}"
         try:
-            self.descargador.download(url, destino)
+            # gallery-dl imprime una línea por imagen: se descarta para no ensuciar la salida.
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.descargador.download(url, destino)
         except requests.RequestException as error:
             raise FuenteNoDisponible(f"MangaFire: {error}") from error
+
+    def titulo(self, url: str) -> str:
+        try:
+            return self.api.get_manga(parse_manga_id(url)).title
+        except requests.RequestException as error:
+            raise FuenteNoDisponible(f"MangaFire: {error}") from error
+
+    def listar_por_url(self, url: str) -> list[Version]:
+        """Como listar_versiones, pero sin necesitar una Serie (lo usa `add`)."""
+        manga_id = parse_manga_id(url)
+        try:
+            capitulos = self.api.get_chapters(manga_id, language=None)
+        except requests.RequestException as error:
+            raise FuenteNoDisponible(f"MangaFire: {error}") from error
+        return [
+            Version(float(c.number), c.language, c.type == "official", self.nombre, str(c.id), c.name or "")
+            for c in capitulos
+        ]

@@ -15,10 +15,12 @@ import fcntl
 import sys
 from pathlib import Path
 
+import requests
+
 from . import __version__
 from .acciones import Accion
 from .analisis import Analisis, analizar, describir
-from .config import ConfigError, cargar
+from .config import ConfigError, cargar, ruta_config
 from .ejecutor import ejecutar
 from .estado import Estado
 from .fuentes import Fuente, FuenteDesconocida, FuenteNoDisponible, para_url
@@ -38,6 +40,11 @@ def main(argv: list[str] | None = None) -> int:
                         help="ruta de series.toml (por defecto ~/.config/mangaser/series.toml)")
     sub = parser.add_subparsers(dest="comando", required=True, metavar="COMANDO")
 
+    p_add = sub.add_parser("add", help="seguir una serie nueva a partir de su URL")
+    p_add.add_argument("url", help="URL de la serie (p. ej. https://mangafire.to/title/...)")
+    p_add.add_argument("--mangadex", help="ID de MangaDex, si la búsqueda automática se equivoca")
+    p_add.add_argument("--carpeta", help="nombre de carpeta, si no quieres el propuesto")
+    p_add.add_argument("--si", action="store_true", help="no preguntar: añadir directamente")
     sub.add_parser("list", help="series seguidas y cómo están configuradas (sin conexión)")
     p_check = sub.add_parser("check", help="qué hay en la fuente y qué haría (solo lectura)")
     p_check.add_argument("serie", nargs="?", help="solo esta serie")
@@ -49,6 +56,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         config = cargar(args.config)
+        if args.comando == "add":
+            return cmd_add(config, args.config or ruta_config(), args)
         series = _elegir(config, getattr(args, "serie", None))
     except (ConfigError, KeyError, FuenteDesconocida) as error:
         print(f"Error de configuración: {error.args[0] if error.args else error}", file=sys.stderr)
@@ -71,6 +80,47 @@ def _elegir(config: Config, filtro: str | None) -> list[Serie]:
 
 
 # --------------------------------------------------------------------------
+
+def cmd_add(config: Config, ruta: Path, args) -> int:
+    from . import mangadex
+    from .alta import anadir_a_config, bloque_toml, proponer
+
+    fuente = para_url(args.url)
+    print(f"Comprobando {fuente.nombre}...", end=" ", flush=True)
+    if not fuente.disponible():
+        print("NO RESPONDE. Prueba más tarde.")
+        return SALIDA_FUENTE
+    print("ok. Buscando datos de la serie...\n")
+
+    try:
+        propuesta = proponer(
+            args.url, config, fuente,
+            buscar_mangadex=mangadex.buscar,
+            reparto_mangadex=mangadex.reparto,
+            ficha_mangadex=mangadex.ficha,
+            mangadex_id=args.mangadex,
+        )
+    except (FuenteNoDisponible, requests.RequestException) as error:
+        print(f"No se pudo consultar los datos de la serie: {error}", file=sys.stderr)
+        return SALIDA_FUENTE
+    if args.carpeta:
+        propuesta.ajustes["carpeta"] = args.carpeta
+    for nota in propuesta.notas:
+        print(f"  · {nota}")
+    print(f"\nSe añadirá a {ruta}:\n")
+    print("    " + bloque_toml(propuesta.ajustes).replace("\n", "\n    ").rstrip())
+    print()
+
+    if not args.si:
+        respuesta = input("¿Añadir? [S/n] ").strip().lower()
+        if respuesta not in ("", "s", "si", "sí", "y", "yes"):
+            print("No se ha añadido nada.")
+            return SALIDA_OK
+    anadir_a_config(ruta, propuesta.ajustes)
+    clave = cargar(ruta).buscar(propuesta.ajustes["nombre"]).clave
+    print(f"Añadida. Copia anterior en {ruta.name}.bak. Para ver qué haría: mangaser check {clave}")
+    return SALIDA_OK
+
 
 def cmd_list(config: Config, estado: Estado) -> int:
     print(f"Biblioteca: {config.biblioteca}   ·   datos: {config.datos}")

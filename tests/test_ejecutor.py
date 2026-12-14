@@ -22,7 +22,7 @@ class TestEjecutor(unittest.TestCase):
     def correr(self, fuente, max_descargas=20, **serie):
         cfg = config(biblioteca=self.biblioteca, datos=self.datos, **serie)
         estado = Estado.cargar(cfg.datos / "estado.json")
-        acciones = planificar(cfg.series[0], analizar(cfg.series[0], estado, fuente.listar_versiones(None)))
+        acciones = planificar(cfg.series[0], analizar(cfg.series[0], estado, fuente.listar_versiones(cfg.series[0])))
         r = ejecutar(acciones, cfg, estado, lambda s: fuente, max_descargas, self.mensajes.append)
         return r, Estado.cargar(cfg.datos / "estado.json")
 

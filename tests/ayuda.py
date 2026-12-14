@@ -20,7 +20,8 @@ class FuenteFalsa(Fuente):
 
     nombre = "falsa"
 
-    def __init__(self, versiones=(), caida=False, falla_en=None, caida_en=None):
+    def __init__(self, versiones=(), caida=False, falla_en=None, caida_en=None, titulo="Serie"):
+        self._titulo = titulo
         self.versiones = list(versiones)
         self.caida = caida
         self.falla_en = falla_en        # número de capítulo cuya descarga lanza un error
@@ -30,10 +31,13 @@ class FuenteFalsa(Fuente):
     def disponible(self):
         return not self.caida
 
-    def listar_versiones(self, serie):
+    def listar_por_url(self, url):
         if self.caida:
             raise FuenteNoDisponible("bloqueada")
         return self.versiones
+
+    def titulo(self, url):
+        return self._titulo
 
     def descargar(self, serie, version, destino):
         if version.numero == self.caida_en:

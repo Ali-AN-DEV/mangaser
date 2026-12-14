@@ -1,17 +1,30 @@
-"""MangaDex: reparto de capítulos en tomos (endpoint aggregate).
+"""MangaDex: búsqueda de la serie (para `add`) y reparto de capítulos en tomos.
 
 Recordatorio de la fase 1: MangaDex dice QUÉ capítulos forman un tomo,
-pero su tomo más reciente puede ser una suposición. El cierre de tomos
-(fase 5) lo cruza con MangaUpdates.
+pero su tomo más reciente puede ser una suposición. La construcción de
+tomos (fase 4) lo cruza con MangaUpdates.
 """
 
 from __future__ import annotations
+
+from dataclasses import dataclass, field
 
 import requests
 
 from . import USER_AGENT
 
 API = "https://api.mangadex.org"
+
+
+@dataclass(frozen=True)
+class FichaMangaDex:
+    id: str
+    titulo: str                       # el título principal (normalmente en inglés o romaji)
+    otros_titulos: tuple[str, ...] = field(default_factory=tuple)
+    estado: str = ""                  # ongoing | completed | hiatus | cancelled
+    idioma_original: str = ""         # ja | ko | zh | zh-hk ...
+    anilist: int | None = None        # links.al
+    mangaupdates: str = ""            # links.mu
 
 
 def _como_dict(valor) -> dict:
@@ -26,6 +39,8 @@ def _a_numero(texto) -> float | None:
         return None
 
 
+# -- reparto de capítulos en tomos ------------------------------------------
+
 def interpretar_aggregate(datos: dict) -> dict[str, list[float]]:
     """{"1": [1.0, 2.0...], ..., "none": [47.0...]} a partir del JSON de MangaDex."""
     reparto: dict[str, list[float]] = {}
@@ -39,12 +54,57 @@ def interpretar_aggregate(datos: dict) -> dict[str, list[float]]:
     return reparto
 
 
-def reparto(mangadex_id: str, sesion: requests.Session | None = None) -> dict[str, list[float]]:
-    sesion = sesion or requests.Session()
-    respuesta = sesion.get(
+def reparto(mangadex_id: str) -> dict[str, list[float]]:
+    respuesta = requests.get(
         f"{API}/manga/{mangadex_id}/aggregate",
         headers={"User-Agent": USER_AGENT},
         timeout=30,
     )
     respuesta.raise_for_status()
     return interpretar_aggregate(respuesta.json())
+
+
+# -- búsqueda ---------------------------------------------------------------
+
+def interpretar_busqueda(datos: dict) -> list[FichaMangaDex]:
+    fichas = []
+    for item in datos.get("data", []):
+        atributos = item.get("attributes", {})
+        titulos = _como_dict(atributos.get("title"))
+        principal = titulos.get("en") or next(iter(titulos.values()), "")
+        otros = [t for alt in atributos.get("altTitles", []) for t in _como_dict(alt).values()]
+        otros += [t for t in titulos.values() if t != principal]
+        enlaces = _como_dict(atributos.get("links"))
+        anilist = enlaces.get("al")
+        fichas.append(
+            FichaMangaDex(
+                id=item.get("id", ""),
+                titulo=principal,
+                otros_titulos=tuple(otros),
+                estado=atributos.get("status") or "",
+                idioma_original=atributos.get("originalLanguage") or "",
+                anilist=int(anilist) if anilist and str(anilist).isdigit() else None,
+                mangaupdates=str(enlaces.get("mu") or ""),
+            )
+        )
+    return fichas
+
+
+def buscar(titulo: str, limite: int = 5) -> list[FichaMangaDex]:
+    respuesta = requests.get(
+        f"{API}/manga",
+        params={"title": titulo, "limit": limite, "order[relevance]": "desc"},
+        headers={"User-Agent": USER_AGENT},
+        timeout=30,
+    )
+    respuesta.raise_for_status()
+    return interpretar_busqueda(respuesta.json())
+
+
+def ficha(mangadex_id: str) -> FichaMangaDex:
+    respuesta = requests.get(
+        f"{API}/manga/{mangadex_id}", headers={"User-Agent": USER_AGENT}, timeout=30
+    )
+    respuesta.raise_for_status()
+    datos = respuesta.json()
+    return interpretar_busqueda({"data": [datos.get("data", {})]})[0]

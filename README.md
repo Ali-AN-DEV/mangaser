@@ -20,6 +20,7 @@ cp ejemplos/series.toml ~/.config/mangaser/series.toml   # y edítalo
 ## Uso
 
 ```bash
+.venv/bin/mangaser add URL         # seguir una serie (averigua todo y pide confirmación)
 .venv/bin/mangaser list            # series seguidas (sin conexión)
 .venv/bin/mangaser check           # qué hay en la fuente y qué haría (solo lectura)
 .venv/bin/mangaser run             # hacerlo
