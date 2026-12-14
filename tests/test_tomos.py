@@ -16,7 +16,9 @@ from mangaser.mangaupdates import Publicacion, id_api, interpretar
 from mangaser.organizadores import planificar
 from mangaser.organizadores.volumenes import confirmados
 
-from ayuda import FuenteFalsa, carpeta_temporal, config, v
+from ayuda import FuenteFalsa, carpeta_temporal, config, imagen, v
+
+PORTADA_PNG = imagen(600, 900, "PNG", semilla=1)
 
 # Jaadugar real (fase 1): tomos de 7 caps, el 3 con el 15.5, y un "tomo 7" de 4.
 REPARTO_JAADUGAR = {
@@ -58,7 +60,7 @@ class TestPlanTomos(unittest.TestCase):
 
     def test_jaadugar_desde_cero(self):
         ctx = Contexto(reparto=REPARTO_JAADUGAR, publicacion=Publicacion(6, False),
-                       portada_de=lambda t: f"https://x/{t}.jpg")
+                       portadas_de=lambda t, idioma: [(idioma, f"https://x/{t}.jpg")])
         acciones = self.plan(VERSIONES_JAADUGAR, ctx, seguir="todo", carpeta="Jaadugar", nombre="Jaadugar")
         tomos = [a for a in acciones if isinstance(a, ConstruirTomo)]
         sueltos = [a.version.numero for a in acciones if isinstance(a, DescargarCapitulo)]
@@ -66,7 +68,8 @@ class TestPlanTomos(unittest.TestCase):
         # El tomo 2 está completo en es-la (8-14): perfil es > es-la > en.
         self.assertEqual([t.idioma for t in tomos], ["en", "es-la", "en", "en", "en", "en"])
         self.assertEqual([x.numero for x in tomos[2].versiones], [15, 15.5, 16, 17, 18, 19, 20, 21])
-        self.assertEqual(tomos[0].portada_url, "https://x/1.jpg")
+        self.assertEqual(tomos[0].portadas, (("en", "https://x/1.jpg"),))
+        self.assertEqual(tomos[1].portadas[0][0], "es-la")       # portada del idioma del tomo
         self.assertEqual(tomos[0].relativo, "Jaadugar/Jaadugar - Volume 01.cbz")
         self.assertEqual(sueltos, [43, 44, 45, 46])                # el 7 sigue suelto
 
@@ -101,7 +104,7 @@ class TestEjecutarTomo(unittest.TestCase):
         estado = Estado.cargar(cfg.datos / "estado.json")
         acciones = planificar(cfg.series[0], analizar(cfg.series[0], estado, fuente.listar_versiones(cfg.series[0])), ctx)
         r = ejecutar(acciones, cfg, estado, lambda s: fuente, max_descargas, lambda m: None,
-                     descargar_imagen=lambda url: b"PORTADA")
+                     descargar_imagen=lambda url: PORTADA_PNG)
         return r, Estado.cargar(cfg.datos / "estado.json")
 
     def test_sueltos_y_luego_tomo_reutilizando_y_a_papelera(self):
@@ -111,7 +114,7 @@ class TestEjecutarTomo(unittest.TestCase):
         carpeta = self.biblioteca / "Ichi the Witch"
         self.assertEqual(len(list(carpeta.glob("*Ch.*"))), 3)
         # 2ª: MangaDex confirma el tomo 1 (caps 1-2) porque ya hay un tomo 2.
-        ctx = Contexto(reparto={"1": [1, 2], "2": [3]}, portada_de=lambda t: "https://x/c.png")
+        ctx = Contexto(reparto={"1": [1, 2], "2": [3]}, portadas_de=lambda t, i: [("en", "https://x/c.png")])
         r, estado = self.correr(fuente, ctx, seguir="todo")
         self.assertEqual(r.fallidas, [])
         tomo = carpeta / "Ichi the Witch - Volume 01.cbz"
@@ -119,7 +122,7 @@ class TestEjecutarTomo(unittest.TestCase):
                                           "02_001.jpg", "02_002.jpg", "02_003.jpg"])
         with zipfile.ZipFile(tomo) as z:
             info = ET.fromstring(z.read("ComicInfo.xml"))
-            self.assertEqual(z.read("0000_portada.png"), b"PORTADA")
+            self.assertEqual(z.read("0000_portada.png"), PORTADA_PNG)
         self.assertEqual((info.findtext("Volume"), info.findtext("Number")), ("1", "1"))
         self.assertEqual(fuente.descargados, [1, 2, 3])                 # reutilizó los sueltos
         self.assertEqual(sorted(p.name for p in carpeta.iterdir()),
@@ -155,6 +158,50 @@ class TestEjecutarTomo(unittest.TestCase):
         r, _ = self.correr(FuenteFalsa([v(1), v(2)]), ctx, seguir="todo")
         self.assertTrue(any("no lo creó mangaser" in f for f in r.fallidas))
         self.assertEqual((carpeta / "Ichi the Witch - Volume 01.cbz").read_bytes(), b"mio")
+
+
+class TestPortadas(unittest.TestCase):
+    def test_preferencia_por_idioma_del_tomo(self):
+        from mangaser.mangadex import candidatas_portada, preferencia_portada
+        portadas = {"3": {"ja": "J", "en": "E", "es": "S", "fr": "F"}}
+        self.assertEqual([i for i, _ in candidatas_portada(portadas, 3, preferencia_portada("es-la"))],
+                         ["es", "en", "ja", "fr"])
+        self.assertEqual([i for i, _ in candidatas_portada(portadas, 3, preferencia_portada("en"))],
+                         ["en", "ja", "es", "fr"])
+
+    def test_no_pone_portada_si_el_tomo_ya_la_trae(self):
+        from mangaser.ejecutor import decidir_portada
+        portada_en = imagen(800, 1200, semilla=7)
+        misma_mas_pequena = imagen(400, 600, semilla=7)          # la misma, escaneada a otro tamaño
+        p, nota = decidir_portada([("en", "u.jpg")], misma_mas_pequena, lambda u: portada_en)
+        self.assertIsNone(p)
+        self.assertIn("ya traía", nota)
+
+    def test_pone_la_del_idioma_si_no_la_trae(self):
+        from mangaser.ejecutor import decidir_portada
+        imgs = {"es.jpg": imagen(700, 1000, semilla=2), "en.jpg": imagen(700, 1000, semilla=3)}
+        p, nota = decidir_portada([("es", "es.jpg"), ("en", "en.jpg")], imagen(700, 1000, semilla=9),
+                                  imgs.__getitem__)
+        self.assertEqual(p.datos, imgs["es.jpg"])
+        self.assertIn("portada es", nota)
+
+    def test_descarta_mala_calidad_y_pasa_a_la_siguiente(self):
+        from mangaser.ejecutor import decidir_portada
+        imgs = {"es.jpg": imagen(200, 300, semilla=2),            # miniatura
+                "en.jpg": imagen(1400, 1000, semilla=3),          # sobrecubierta horizontal
+                "ja.jpg": imagen(700, 1000, semilla=4)}
+        p, nota = decidir_portada([("es", "es.jpg"), ("en", "en.jpg"), ("ja", "ja.jpg")], None, imgs.__getitem__)
+        self.assertEqual(p.datos, imgs["ja.jpg"])
+
+    def test_recortar_sobrecubierta(self):
+        import io
+        from PIL import Image
+        from mangaser.imagenes import recortar
+        extendida = imagen(2000, 1000, semilla=5)
+        datos, ext = recortar(extendida, 0.7, "derecha")
+        self.assertEqual((Image.open(io.BytesIO(datos)).size, ext), ((700, 1000), ".jpg"))
+        vertical = imagen(700, 1000, semilla=5)
+        self.assertEqual(recortar(vertical, 0.7)[0], vertical)  # ya es vertical: intacta
 
 
 class TestCbz(unittest.TestCase):

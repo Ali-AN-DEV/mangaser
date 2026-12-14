@@ -162,3 +162,20 @@ def descargar_imagen(url: str) -> bytes:
     respuesta = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=60)
     respuesta.raise_for_status()
     return respuesta.content
+
+
+def preferencia_portada(idioma_tomo: str) -> tuple[str, ...]:
+    """Portada en el idioma del tomo; si no, inglesa; la japonesa, lo último."""
+    if idioma_tomo.startswith("es"):
+        return ("es", "es-la", "en", "ja")
+    if idioma_tomo == "en":
+        return ("en", "ja")
+    return (idioma_tomo, "en", "ja")
+
+
+def candidatas_portada(portadas_serie: dict[str, dict[str, str]], tomo: int,
+                       preferencia: tuple[str, ...]) -> list[tuple[str, str]]:
+    """[(idioma, url), ...] del tomo: primero las preferidas, en orden; luego el resto."""
+    por_idioma = portadas_serie.get(str(tomo)) or portadas_serie.get(f"{tomo}.0") or {}
+    ordenadas = [(i, por_idioma[i]) for i in preferencia if i in por_idioma]
+    return ordenadas + [(i, u) for i, u in por_idioma.items() if i not in preferencia]

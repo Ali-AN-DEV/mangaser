@@ -47,14 +47,18 @@ class ConstruirTomo:
     idioma: str
     versiones: tuple[Version, ...]
     relativo: str
-    portada_url: str | None = None
+    portadas: tuple[tuple[str, str], ...] = ()     # candidatas (idioma, url), en orden de preferencia
 
     def describir(self) -> str:
         caps = [v.numero for v in self.versiones]
         oficiales = sum(v.oficial for v in self.versiones)
         tipo = "oficial" if oficiales == len(caps) else ("no oficial" if not oficiales else "mixto")
+        if self.portadas:
+            portada = f"portada {self.portadas[0][0]} si no la trae"
+        else:
+            portada = "sin portada en MangaDex"
         return (f"construir tomo {self.tomo} (caps. {formato_numero(min(caps))}–{formato_numero(max(caps))},"
-                f" {self.idioma} {tipo}, {'con' if self.portada_url else 'sin'} portada) → {self.relativo}")
+                f" {self.idioma} {tipo}, {portada}) → {self.relativo}")
 
 
 Accion = FijarLineaBase | DescargarCapitulo | ConstruirTomo

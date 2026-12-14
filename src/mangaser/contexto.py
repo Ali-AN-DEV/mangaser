@@ -24,7 +24,8 @@ class Contexto:
     reparto: dict[str, list[float]] = field(default_factory=dict)   # MangaDex: tomo -> capítulos
     publicacion: Publicacion | None = None                          # MangaUpdates
     tomos_existentes: set[int] = field(default_factory=set)         # hechos por mangaser o ya en la carpeta
-    portada_de: Callable[[int], str | None] = lambda tomo: None
+    # (tomo, idioma del tomo) -> [(idioma, url), ...] en orden de preferencia
+    portadas_de: Callable[[int, str], list[tuple[str, str]]] = lambda tomo, idioma: []
     avisos: list[str] = field(default_factory=list)
 
 
@@ -79,13 +80,13 @@ def cargar(serie: Serie, config: Config, estado: Estado) -> Contexto:
             ctx.avisos.append(f"MangaUpdates no responde ({type(error).__name__}): "
                               "solo se cierran tomos seguidos de otro")
 
-    def portada_de(tomo: int) -> str | None:
+    def portadas_de(tomo: int, idioma: str) -> list[tuple[str, str]]:
         try:
             todas = cache.obtener(f"portadas-{serie.mangadex}", 24,
                                   lambda: mangadex.portadas(serie.mangadex))
         except Exception:
-            return None
-        return mangadex.elegir_portada(todas, tomo)
+            return []
+        return mangadex.candidatas_portada(todas, tomo, mangadex.preferencia_portada(idioma))
 
-    ctx.portada_de = portada_de
+    ctx.portadas_de = portadas_de
     return ctx

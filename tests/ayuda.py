@@ -20,8 +20,10 @@ class FuenteFalsa(Fuente):
 
     nombre = "falsa"
 
-    def __init__(self, versiones=(), caida=False, falla_en=None, caida_en=None, titulo="Serie"):
+    def __init__(self, versiones=(), caida=False, falla_en=None, caida_en=None, titulo="Serie",
+                 primera_pagina=None):
         self._titulo = titulo
+        self.primera_pagina = primera_pagina      # bytes de la 1ª página de cada capítulo
         self.versiones = list(versiones)
         self.caida = caida
         self.falla_en = falla_en        # número de capítulo cuya descarga lanza un error
@@ -46,7 +48,7 @@ class FuenteFalsa(Fuente):
             raise RuntimeError("descarga rota")
         with zipfile.ZipFile(destino, "w") as z:
             for i in range(1, 4):
-                z.writestr(f"{i:03d}.jpg", b"imagen")
+                z.writestr(f"{i:03d}.jpg", self.primera_pagina if (i == 1 and self.primera_pagina) else b"imagen")
             z.writestr("ComicInfo.xml", "<ComicInfo><Title>viejo</Title></ComicInfo>")
         self.descargados.append(version.numero)
 
@@ -65,6 +67,23 @@ def config(biblioteca="/tmp", datos=None, perfil=None, **serie):
     if perfil:
         datos_toml["perfiles"] = {"normal": perfil}
     return desde_dict(datos_toml)
+
+
+def imagen(ancho, alto, formato="JPEG", semilla=0) -> bytes:
+    """Imagen de prueba con un dibujo propio (para que el dHash la distinga de otras)."""
+    import io
+    import random
+    from PIL import Image, ImageDraw
+    rnd = random.Random(semilla)
+    img = Image.new("RGB", (ancho, alto), (255, 255, 255))
+    dibujo = ImageDraw.Draw(img)
+    for _ in range(12):
+        x, y = rnd.randrange(ancho), rnd.randrange(alto)
+        color = tuple(rnd.randrange(256) for _ in range(3))
+        dibujo.rectangle([x, y, x + ancho // 3, y + alto // 4], fill=color)
+    salida = io.BytesIO()
+    img.save(salida, formato)
+    return salida.getvalue()
 
 
 def carpeta_temporal() -> Path:

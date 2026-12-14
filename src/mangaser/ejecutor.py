@@ -214,12 +214,8 @@ def _construir_tomo(accion: ConstruirTomo, config: Config, estado: Estado, fuent
             archivos.append(ruta)
             descargados += 1
 
-        portada = None
-        if accion.portada_url:
-            try:
-                portada = Portada(descargar_imagen(accion.portada_url), extension_de(accion.portada_url))
-            except Exception as error:   # sin portada no es motivo para no hacer el tomo
-                informar(f"    (no se pudo descargar la portada del tomo {accion.tomo}: {error})")
+        portada, nota_portada = decidir_portada(list(accion.portadas), primera_pagina(archivos[0]),
+                                                descargar_imagen)
 
         meta = Metadatos(
             serie=serie.carpeta,
@@ -260,4 +256,47 @@ def _construir_tomo(accion: ConstruirTomo, config: Config, estado: Estado, fuent
     estado.guardar()
     extra = f", {len(sueltos)} sueltos a la papelera" if sueltos else ""
     return (f"tomo {accion.tomo}: {len(accion.versiones)} caps. ({descargados} descargados{extra}), "
-            f"{paginas} págs.{' + portada' if portada else ''} → {accion.relativo}")
+            f"{paginas} págs., {nota_portada} → {accion.relativo}")
+
+
+def primera_pagina(cbz: Path) -> bytes | None:
+    import zipfile
+    from .cbz import paginas as paginas_de
+    nombres = paginas_de(cbz)
+    if not nombres:
+        return None
+    with zipfile.ZipFile(cbz) as z:
+        return z.read(nombres[0])
+
+
+def decidir_portada(candidatas: list[tuple[str, str]], primera: bytes | None,
+                    descargar_imagen) -> tuple[Portada | None, str]:
+    """Elige la portada del tomo, o ninguna si el tomo ya la trae.
+
+    1. Se descargan las portadas de MangaDex de ese tomo (todas las candidatas).
+    2. Si la primera página del tomo ES una de ellas (aunque cambie el tamaño),
+       el tomo ya trae portada: no se añade nada.
+    3. Si no, la primera candidata (en orden: idioma del tomo, inglés, japonés)
+       que tenga buena calidad.
+    """
+    from .imagenes import misma_imagen, portada_aceptable
+
+    descargadas = []
+    for idioma, url in candidatas:
+        try:
+            descargadas.append((idioma, url, descargar_imagen(url)))
+        except Exception:
+            continue
+    if not descargadas:
+        return None, "sin portada (MangaDex no tiene)" if not candidatas else "sin portada (no se pudo descargar)"
+    if primera is not None:
+        for idioma, _, datos in descargadas:
+            if misma_imagen(primera, datos):
+                return None, f"ya traía su portada ({idioma})"
+    descartadas = []
+    for idioma, url, datos in descargadas:
+        valida, motivo = portada_aceptable(datos)
+        if valida:
+            return Portada(datos, extension_de(url)), f"portada {idioma} añadida ({motivo})"
+        descartadas.append(f"{idioma}: {motivo}")
+    return None, "sin portada (descartadas: " + "; ".join(descartadas) + ")"

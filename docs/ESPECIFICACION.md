@@ -31,6 +31,7 @@ Todo con un proceso que se ejecuta unos segundos cada hora y no deja nada en mar
 |---|---|---|
 | Lenguaje | Python 3 (el del sistema, 3.12) | mangafire-dl, cbz-merge y cbz-cover ya son Python |
 | Dependencia | `mangafire-dl`, que trae `requests` y `gallery-dl` | Se usa como librería; gallery-dl descarga las imágenes |
+| Imágenes | `Pillow` | Calidad de portadas, detectar portadas repetidas y recortar sobrecubiertas |
 | Resto | Librería estándar (`zipfile`, `xml.etree`, `tomllib`, `json`, `argparse`, `unittest`) | No hay que instalar nada más |
 | Aislamiento | Entorno virtual (`.venv`) con `pip install -e .` | El comando `mangaser` usa el código del repositorio directamente |
 | Configuración | TOML | Se lee bien y admite comentarios |
@@ -196,7 +197,9 @@ El ejemplo completo y comentado está en `ejemplos/series.toml`.
 3. **Al construirlo:**
    - se juntan sus capítulos en un solo idioma (el mejor que esté completo) en `<carpeta> - Volume NN.cbz`;
    - los capítulos sueltos de ese tomo van a la papelera;
-   - se mete como primera página la **portada de MangaDex** (japonesa; si no, inglesa). Va DENTRO del archivo: se ve en Komga, en el Kobo y en el iPad. Las portadas de Komf solo cambian la miniatura de Komga.
+   - **portada** (va DENTRO del archivo, así que se ve en Komga, en el Kobo y en el iPad; las de Komf solo cambian la miniatura de Komga):
+     1. Si la primera página del tomo **ya es** una de las portadas de MangaDex de ese tomo (se comparan las imágenes con un dHash, aunque cambie el tamaño), no se añade nada. Pasa con los tomos montados con capítulos oficiales.
+     2. Si no, se añade la primera que tenga **buena calidad** (al menos 500×700 y forma vertical de tomo), en este orden: **idioma del tomo** (español: es > es-la), después **inglés** y, solo si no hay otra, **japonés**.
 4. **Si las fuentes no coinciden, no se construye nada:** los capítulos siguen sueltos y se pueden leer igual.
 5. **Comando manual** por si nunca llegan a coincidir: `mangaser tomo <serie> <N> --caps 43-49`.
 
@@ -223,6 +226,7 @@ mangaser check [serie]          # qué hay en la fuente y el PLAN de acciones (s
 mangaser run [serie] [--max N]  # ejecutar el plan (lo que hará el timer)
 mangaser --config otra.toml ... # otra configuración (p. ej. la de pruebas)
 mangaser portada X.cbz --pagina N | --imagen FOTO | --mangadex ID --tomo N
+          [--recortar-derecha 0.7 | --recortar-izquierda 0.7] [--vista-previa]
                                 # poner o cambiar la portada de cualquier CBZ (sustituye a cbz-cover)
 mangaser tomo <serie> <N> ...   # cierre manual de un tomo (pendiente)
 mangaser remove <serie>         # deja de seguirla (no borra archivos)

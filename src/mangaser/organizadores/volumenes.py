@@ -87,6 +87,6 @@ def planificar(serie: Serie, analisis: Analisis, ctx: Contexto
             continue
         idioma, versiones = eleccion
         acciones.append(ConstruirTomo(serie, tomo, idioma, tuple(versiones),
-                                      nombre_tomo(serie, tomo), ctx.portada_de(tomo)))
+                                      nombre_tomo(serie, tomo), tuple(ctx.portadas_de(tomo, idioma))))
         cubiertos.update(caps)
     return acciones, cubiertos

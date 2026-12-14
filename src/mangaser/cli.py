@@ -54,7 +54,15 @@ def main(argv: list[str] | None = None) -> int:
     grupo.add_argument("--imagen", type=Path, help="usar esta imagen como portada")
     grupo.add_argument("--mangadex", metavar="ID", help="portada de MangaDex (con --tomo)")
     p_por.add_argument("--tomo", type=int, help="nº de tomo para --mangadex")
-    p_por.add_argument("--idioma", default="ja", help="idioma preferido de la portada de MangaDex (ja, en...)")
+    p_por.add_argument("--idioma", default="en", help="idioma preferido de la portada de MangaDex (en, es, ja...)")
+    lado = p_por.add_mutually_exclusive_group()
+    lado.add_argument("--recortar-derecha", type=float, metavar="PROP",
+                      help="la imagen es una sobrecubierta extendida: quedarse con la parte derecha "
+                           "(ediciones occidentales), de ancho = alto × PROP (p. ej. 0.7)")
+    lado.add_argument("--recortar-izquierda", type=float, metavar="PROP",
+                      help="igual, con la parte izquierda (ediciones japonesas)")
+    p_por.add_argument("--vista-previa", action="store_true",
+                       help="no tocar el CBZ: guardar la portada resultante en /tmp para verla antes")
     sub.add_parser("list", help="series seguidas y cómo están configuradas (sin conexión)")
     p_check = sub.add_parser("check", help="qué hay en la fuente y qué haría (solo lectura)")
     p_check.add_argument("serie", nargs="?", help="solo esta serie")
@@ -136,27 +144,60 @@ def cmd_add(config: Config, ruta: Path, args) -> int:
 
 
 def cmd_portada(args) -> int:
-    from .cbz import Portada, extension_de, poner_portada
+    """Sustituye a cbz-cover. Con recorte, la página original (la sobrecubierta
+    entera) se QUEDA en el tomo y se añade una copia recortada como portada."""
+    import zipfile
+
+    from .cbz import Portada, extension_de, paginas, poner_portada
+    from .imagenes import recortar
 
     if not args.archivo.is_file():
         print(f"No existe {args.archivo}", file=sys.stderr)
         return SALIDA_CONFIG
+    proporcion = args.recortar_derecha or args.recortar_izquierda
+    lado = "derecha" if args.recortar_derecha else "izquierda"
     try:
+        if args.pagina is not None and not proporcion and not args.vista_previa:
+            texto = poner_portada(args.archivo, pagina=args.pagina)   # mover la página, sin copiar
+            print(f"{args.archivo.name}: {texto}")
+            return SALIDA_OK
+
+        # Obtener la imagen (página interna, archivo o MangaDex)
         if args.pagina is not None:
-            texto = poner_portada(args.archivo, pagina=args.pagina)
+            nombres = paginas(args.archivo)
+            if not 1 <= args.pagina <= len(nombres):
+                raise ValueError(f"la página {args.pagina} no existe (hay {len(nombres)})")
+            with zipfile.ZipFile(args.archivo) as z:
+                datos, ext = z.read(nombres[args.pagina - 1]), extension_de(nombres[args.pagina - 1])
         elif args.imagen is not None:
-            texto = poner_portada(args.archivo, Portada(args.imagen.read_bytes(), extension_de(args.imagen.name)))
+            datos, ext = args.imagen.read_bytes(), extension_de(args.imagen.name)
         else:
             from . import mangadex
             if args.tomo is None:
                 print("--mangadex necesita --tomo", file=sys.stderr)
                 return SALIDA_CONFIG
-            url = mangadex.elegir_portada(mangadex.portadas(args.mangadex), args.tomo,
-                                          (args.idioma, "ja", "en"))
-            if not url:
+            candidatas = mangadex.candidatas_portada(
+                mangadex.portadas(args.mangadex), args.tomo, mangadex.preferencia_portada(args.idioma))
+            if not candidatas:
                 print(f"MangaDex no tiene portada del tomo {args.tomo}", file=sys.stderr)
                 return SALIDA_FUENTE
-            texto = poner_portada(args.archivo, Portada(mangadex.descargar_imagen(url), extension_de(url)))
+            idioma, url = candidatas[0]
+            datos, ext = mangadex.descargar_imagen(url), extension_de(url)
+            print(f"Portada de MangaDex: {idioma}")
+
+        if proporcion:
+            datos, ext = recortar(datos, proporcion, lado)
+        if args.vista_previa:
+            destino = Path("/tmp") / f"mangaser-portada-{args.archivo.stem}{ext}"
+            destino.write_bytes(datos)
+            print(f"Vista previa guardada en {destino} (el CBZ no se ha tocado)")
+            return SALIDA_OK
+        texto = poner_portada(args.archivo, Portada(datos, ext))
+        if args.pagina is not None:
+            texto = (f"página {args.pagina} recortada por la {lado} y añadida como portada "
+                     "(la página original se mantiene)" + texto.split("como portada", 1)[1])
+        elif proporcion:
+            texto += f" (recortada por la {lado})"
     except (ValueError, OSError, requests.RequestException) as error:
         print(f"No se pudo: {error}", file=sys.stderr)
         return SALIDA_FALLOS
