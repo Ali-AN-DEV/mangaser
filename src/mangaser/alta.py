@@ -59,15 +59,27 @@ def proponer(
 
     titulo = fuente.titulo(url)
     notas: list[str] = []
+    # La URL suele llevar el título completo: ".../title/5k9q-omniscient-readers-viewpoint"
+    # (MangaFire mostraba solo "Omniscient Reader"). Sirve como segundo título.
+    trozo = url.rstrip("/").rsplit("/", 1)[-1]
+    titulo_url = trozo.split("-", 1)[1] if "-" in trozo else ""
 
     # -- MangaDex ----------------------------------------------------------
     md: FichaMangaDex | None = None
     if mangadex_id and ficha_mangadex:
         md = ficha_mangadex(mangadex_id)
     else:
+        buscados = {slug(titulo)} | ({slug(titulo_url)} if titulo_url else set())
+
+        def exactas_de(lista):
+            return [c for c in lista if buscados & {slug(t) for t in (c.titulo, *c.otros_titulos)}]
+
         candidatas = buscar_mangadex(titulo)
-        exactas = [c for c in candidatas
-                   if slug(titulo) in {slug(t) for t in (c.titulo, *c.otros_titulos)}]
+        exactas = exactas_de(candidatas)
+        if not exactas and titulo_url:
+            otras = buscar_mangadex(titulo_url.replace("-", " "))
+            exactas = exactas_de(otras)
+            candidatas = candidatas or otras
         md = (exactas or candidatas or [None])[0]
         if md and not exactas:
             notas.append(f"MangaDex: no hay coincidencia exacta; uso la más parecida («{md.titulo}»). "

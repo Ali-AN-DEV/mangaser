@@ -48,10 +48,19 @@ class TestConfirmacion(unittest.TestCase):
     def test_capitulo_repetido_en_dos_tomos_queda_en_el_posterior(self):
         from mangaser.organizadores.volumenes import reparto_limpio
         reparto = {"8": [69, 70, 79, 79.5, 80], "9": [80, 81, 89], "10": [90]}
-        limpio, avisos = reparto_limpio(reparto)
+        limpio, avisos, dudosos = reparto_limpio(reparto)
         self.assertEqual(limpio[8], [69, 70, 79, 79.5])
         self.assertEqual(limpio[9], [80, 81, 89])
         self.assertIn("cap. 80", avisos[0])
+        self.assertEqual(dudosos, set())
+
+    def test_nana_solapamiento_dudoso_no_se_monta(self):
+        from mangaser.organizadores.volumenes import reparto_limpio
+        reparto = {"1": [1, 2], "2": [1, 2, 3, 4, 4.5], "3": [5, 6], "4": [7]}
+        _, avisos, dudosos = reparto_limpio(reparto)
+        self.assertEqual(dudosos, {1, 2})
+        self.assertIn("dudoso", avisos[0])
+        self.assertEqual(confirmados(Contexto(reparto=reparto)), [3])
 
     def test_tokyo_ghoul_no_repite_el_80(self):
         estado = Estado.cargar(carpeta_temporal() / "e.json")

@@ -127,6 +127,21 @@ class TestProponer(unittest.TestCase):
         self.assertNotIn("mangadex", p.ajustes)
         self.assertTrue(any("no la encuentra" in n for n in p.notas))
 
+    def test_titulo_de_la_url_desempata(self):
+        # MangaFire dice "Omniscient Reader"; la URL lleva el título completo.
+        libro = FichaMangaDex("libro", "Omniscient Reader's Viewpoint (Book Version)", estado="ongoing", idioma_original="ko")
+        bueno = FichaMangaDex("orv", "Omniscient Reader's Viewpoint", estado="ongoing", idioma_original="ko", anilist=119257)
+        busquedas = []
+
+        def buscar(t):
+            busquedas.append(t)
+            return [libro] if t == "Omniscient Reader" else [libro, bueno]
+
+        p = proponer("https://mangafire.to/title/5k9q-omniscient-readers-viewpoint", self.config,
+                     FuenteFalsa(titulo="Omniscient Reader"), buscar_mangadex=buscar, reparto_mangadex=lambda i: {})
+        self.assertEqual(p.ajustes["mangadex"], "orv")
+        self.assertEqual(busquedas, ["Omniscient Reader", "omniscient readers viewpoint"])
+
     def test_url_ya_seguida(self):
         self.config = desde_dict({"general": {"biblioteca": str(self.biblioteca)}, "serie": [
             {"nombre": "X", "carpeta": "X", "url": "https://mangafire.to/title/abc-x"}]})
