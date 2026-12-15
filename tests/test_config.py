@@ -38,6 +38,15 @@ class TestConfig(unittest.TestCase):
     def test_manhwa_organiza_por_capitulos_por_defecto(self):
         self.assertEqual(desde_dict(base(tipo="manhwa")).series[0].organizar, "capitulos")
 
+    def test_ajustes_de_espacio(self):
+        datos = base()
+        datos["general"].update({"espacio_minimo_gb": 50, "papelera_dias": 0})
+        config = desde_dict(datos)
+        self.assertEqual((config.espacio_minimo_gb, config.papelera_dias), (50.0, 0))
+        datos["general"]["papelera_dias"] = -1
+        with self.assertRaisesRegex(ConfigError, "papelera_dias"):
+            desde_dict(datos)
+
     def test_perfil_inexistente(self):
         with self.assertRaisesRegex(ConfigError, "no existe el perfil"):
             desde_dict(base(perfil="raro"))
@@ -89,6 +98,7 @@ class TestConfig(unittest.TestCase):
                                "url": "https://mangafire.to/title/511q-tokyo-ghoul"})
         config = desde_dict(datos)
         self.assertEqual(config.buscar("tokyo").nombre, "Tokyo Ghoul")
+        self.assertEqual(config.buscar("tg").nombre, "Tokyo Ghoul")             # iniciales
         self.assertEqual(config.buscar("JAADUGAR").nombre, "Jaadugar")
         with self.assertRaises(KeyError):
             config.buscar("one piece")

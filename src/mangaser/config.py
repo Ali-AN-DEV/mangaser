@@ -48,7 +48,8 @@ def desde_dict(datos: dict[str, Any]) -> Config:
     _solo_claves(datos, {"general", "perfiles", "serie"}, "el archivo")
 
     general = datos.get("general", {})
-    _solo_claves(general, {"biblioteca", "datos", "max_descargas", "papelera"}, "[general]")
+    _solo_claves(general, {"biblioteca", "datos", "max_descargas", "papelera",
+                           "espacio_minimo_gb", "papelera_dias"}, "[general]")
     biblioteca = Path(_texto(general, "biblioteca", "[general]", obligatorio=True)).expanduser()
     if not biblioteca.is_absolute():
         raise ConfigError('[general]: "biblioteca" debe ser una ruta absoluta (/mnt/media/...)')
@@ -57,6 +58,12 @@ def desde_dict(datos: dict[str, Any]) -> Config:
     max_descargas = general.get("max_descargas", 20)
     if not isinstance(max_descargas, int) or isinstance(max_descargas, bool) or max_descargas < 1:
         raise ConfigError('[general]: "max_descargas" debe ser un número entero ≥ 1')
+    espacio_minimo = general.get("espacio_minimo_gb", 20)
+    if not isinstance(espacio_minimo, (int, float)) or isinstance(espacio_minimo, bool) or espacio_minimo < 0:
+        raise ConfigError('[general]: "espacio_minimo_gb" debe ser un número ≥ 0 (GB libres mínimos)')
+    papelera_dias = general.get("papelera_dias", 30)
+    if not isinstance(papelera_dias, int) or isinstance(papelera_dias, bool) or papelera_dias < 0:
+        raise ConfigError('[general]: "papelera_dias" debe ser un número entero ≥ 0 (0 = no vaciar)')
 
     perfiles = {
         nombre: _perfil(nombre, valores)
@@ -77,6 +84,8 @@ def desde_dict(datos: dict[str, Any]) -> Config:
         datos=datos_dir,
         papelera=papelera,
         max_descargas=max_descargas,
+        espacio_minimo_gb=float(espacio_minimo),
+        papelera_dias=papelera_dias,
         perfiles=perfiles,
         series=series,
     )

@@ -6,6 +6,7 @@ Códigos de salida (útiles para el timer de systemd y para Kuma):
   3 = alguna fuente no responde (p. ej. bloqueo de LaLiga): se reintenta luego
   4 = alguna acción falló
   5 = ya hay otra ejecución en marcha
+  6 = queda poco espacio en el disco (no se descarga nada)
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ from .contexto import Contexto, cargar as cargar_contexto
 from .organizadores import planificar
 from .organizadores.volumenes import confirmados
 
-SALIDA_OK, SALIDA_CONFIG, SALIDA_FUENTE, SALIDA_FALLOS, SALIDA_OCUPADO = 0, 1, 3, 4, 5
+SALIDA_OK, SALIDA_CONFIG, SALIDA_FUENTE, SALIDA_FALLOS, SALIDA_OCUPADO, SALIDA_ESPACIO = 0, 1, 3, 4, 5, 6
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -42,10 +43,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="ruta de series.toml (por defecto ~/.config/mangaser/series.toml)")
     sub = parser.add_subparsers(dest="comando", required=True, metavar="COMANDO")
 
-    p_add = sub.add_parser("add", help="seguir una serie nueva a partir de su URL")
-    p_add.add_argument("url", help="URL de la serie (p. ej. https://mangafire.to/title/...)")
-    p_add.add_argument("--mangadex", help="ID de MangaDex, si la búsqueda automática se equivoca")
-    p_add.add_argument("--carpeta", help="nombre de carpeta, si no quieres el propuesto")
+    p_add = sub.add_parser("add", help="seguir series nuevas a partir de sus URL (una o varias)")
+    p_add.add_argument("urls", nargs="+", metavar="URL", help="URL de la serie (p. ej. https://mangafire.to/title/...)")
+    p_add.add_argument("--mangadex", help="ID de MangaDex, si la búsqueda automática se equivoca (solo con una URL)")
+    p_add.add_argument("--carpeta", help="nombre de carpeta, si no quieres el propuesto (solo con una URL)")
     p_add.add_argument("--si", action="store_true", help="no preguntar: añadir directamente")
     p_por = sub.add_parser("portada", help="poner o cambiar la portada de un CBZ (sustituye a cbz-cover)")
     p_por.add_argument("archivo", type=Path, help="el CBZ")
@@ -64,6 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     p_por.add_argument("--vista-previa", action="store_true",
                        help="no tocar el CBZ: guardar la portada resultante en /tmp para verla antes")
     sub.add_parser("list", help="series seguidas y cómo están configuradas (sin conexión)")
+    sub.add_parser("espacio", help="cuánto ocupa cada serie, la papelera y el espacio libre")
     p_check = sub.add_parser("check", help="qué hay en la fuente y qué haría (solo lectura)")
     p_check.add_argument("serie", nargs="?", help="solo esta serie")
     p_run = sub.add_parser("run", help="hacerlo: descargar y organizar")
@@ -78,7 +80,18 @@ def main(argv: list[str] | None = None) -> int:
     try:
         config = cargar(args.config)
         if args.comando == "add":
-            return cmd_add(config, args.config or ruta_config(), args)
+            if len(args.urls) > 1 and (args.mangadex or args.carpeta):
+                raise ConfigError("--mangadex y --carpeta solo se pueden usar con una URL")
+            codigo = SALIDA_OK
+            for indice, url in enumerate(args.urls):
+                if len(args.urls) > 1:
+                    print(f"\n===== {indice + 1}/{len(args.urls)}: {url}")
+                try:
+                    codigo = max(codigo, cmd_add(cargar(args.config), args.config or ruta_config(), args, url))
+                except ConfigError as error:
+                    print(f"  {error}", file=sys.stderr)
+                    codigo = max(codigo, SALIDA_CONFIG)
+            return codigo
         series = _elegir(config, getattr(args, "serie", None))
     except (ConfigError, KeyError, FuenteDesconocida) as error:
         print(f"Error de configuración: {error.args[0] if error.args else error}", file=sys.stderr)
@@ -88,6 +101,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.comando == "list":
         return cmd_list(config, estado)
+    if args.comando == "espacio":
+        return cmd_espacio(config)
     if args.comando == "check":
         return cmd_check(config, estado, series)
     return cmd_run(config, estado, series, args.max or config.max_descargas)
@@ -102,11 +117,11 @@ def _elegir(config: Config, filtro: str | None) -> list[Serie]:
 
 # --------------------------------------------------------------------------
 
-def cmd_add(config: Config, ruta: Path, args) -> int:
+def cmd_add(config: Config, ruta: Path, args, url: str) -> int:
     from . import mangadex
     from .alta import anadir_a_config, bloque_toml, proponer
 
-    fuente = para_url(args.url)
+    fuente = para_url(url)
     print(f"Comprobando {fuente.nombre}...", end=" ", flush=True)
     if not fuente.disponible():
         print("NO RESPONDE. Prueba más tarde.")
@@ -115,7 +130,7 @@ def cmd_add(config: Config, ruta: Path, args) -> int:
 
     try:
         propuesta = proponer(
-            args.url, config, fuente,
+            url, config, fuente,
             buscar_mangadex=mangadex.buscar,
             reparto_mangadex=mangadex.reparto,
             ficha_mangadex=mangadex.ficha,
@@ -139,7 +154,8 @@ def cmd_add(config: Config, ruta: Path, args) -> int:
             return SALIDA_OK
     anadir_a_config(ruta, propuesta.ajustes)
     clave = cargar(ruta).buscar(propuesta.ajustes["nombre"]).clave
-    print(f"Añadida. Copia anterior en {ruta.name}.bak. Para ver qué haría: mangaser check {clave}")
+    opcion = f" --config {args.config}" if args.config else ""
+    print(f"Añadida. Copia anterior en {ruta.name}.bak. Para ver qué haría: mangaser{opcion} check {clave}")
     return SALIDA_OK
 
 
@@ -232,10 +248,37 @@ def cmd_check(config: Config, estado: Estado, series: list[Serie]) -> int:
     return codigo
 
 
+def cmd_espacio(config: Config) -> int:
+    from .espacio import legible, libre_gb, tamano
+
+    filas = [(s.nombre, tamano(config.biblioteca / s.carpeta)) for s in config.series]
+    ancho = max((len(n) for n, _ in filas), default=10)
+    print(f"Biblioteca: {config.biblioteca}\n")
+    for nombre, bytes_ in sorted(filas, key=lambda f: -f[1]):
+        print(f"  {nombre:<{ancho}}  {legible(bytes_):>9}")
+    print(f"  {'TOTAL series seguidas':<{ancho}}  {legible(sum(b for _, b in filas)):>9}\n")
+    papelera = tamano(config.papelera)
+    dias = f"se vacía lo de más de {config.papelera_dias} días" if config.papelera_dias else "no se vacía sola"
+    print(f"Papelera de mangaser: {legible(papelera)} ({dias}) → {config.papelera}")
+    print(f"Temporales: {legible(tamano(config.datos / 'staging'))}")
+    if config.biblioteca.is_dir():
+        print(f"Libre en el disco: {libre_gb(config.biblioteca):.1f} GB"
+              f" (mangaser deja de descargar por debajo de {config.espacio_minimo_gb:g} GB)")
+    return SALIDA_OK
+
+
 def cmd_run(config: Config, estado: Estado, series: list[Serie], max_descargas: int) -> int:
+    from .espacio import hay_espacio, libre_gb, vaciar_papelera
+
     if not config.biblioteca.is_dir():
         print(f"La biblioteca {config.biblioteca} no existe: no hago nada.", file=sys.stderr)
         return SALIDA_CONFIG
+    for carpeta in vaciar_papelera(config.papelera, config.papelera_dias):
+        print(f"Papelera: vaciado {carpeta.name} (más de {config.papelera_dias} días)")
+    if not hay_espacio(config.biblioteca, config.espacio_minimo_gb):
+        print(f"Quedan {libre_gb(config.biblioteca):.1f} GB libres (mínimo {config.espacio_minimo_gb:g} GB):"
+              " no descargo nada. Libera espacio o baja espacio_minimo_gb.", file=sys.stderr)
+        return SALIDA_ESPACIO
 
     config.datos.mkdir(parents=True, exist_ok=True)
     with open(config.datos / "mangaser.lock", "w") as cerrojo:
@@ -253,10 +296,13 @@ def cmd_run(config: Config, estado: Estado, series: list[Serie], max_descargas: 
             return codigo
 
         print(f"\nEjecutando {len(acciones)} acción(es) (máximo {max_descargas} descargas):")
-        resultado = ejecutar(acciones, config, estado, _fuente, max_descargas)
+        resultado = ejecutar(acciones, config, estado, _fuente, max_descargas,
+                             hay_espacio=lambda: hay_espacio(config.biblioteca, config.espacio_minimo_gb))
 
     print(f"\nHechas: {len(resultado.hechas)} · fallidas: {len(resultado.fallidas)}"
           f" · pendientes para la próxima ejecución: {resultado.pendientes}")
+    if resultado.sin_espacio:
+        return SALIDA_ESPACIO
     if resultado.fuente_caida:
         return SALIDA_FUENTE
     if resultado.fallidas:

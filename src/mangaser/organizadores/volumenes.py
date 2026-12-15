@@ -31,12 +31,33 @@ def _numero(clave: str) -> float | None:
         return None
 
 
-def confirmados(ctx: Contexto) -> list[int]:
-    tomos = {}
-    for clave, caps in ctx.reparto.items():
+def reparto_limpio(reparto: dict[str, list[float]]) -> tuple[dict[int, list[float]], list[str]]:
+    """{tomo: capítulos} sin errores de MangaDex: solo tomos enteros ≥ 1, solo numeraciones
+    normales y cada capítulo en UN solo tomo. Si un capítulo aparece en dos (visto en
+    Tokyo Ghoul: el 80 en el 8 y en el 9), se queda en el posterior, donde abre el tomo.
+    Devuelve también los avisos de lo corregido."""
+    tomos: dict[int, list[float]] = {}
+    for clave, caps in reparto.items():
         n = _numero(clave)
-        if n is not None and n.is_integer() and n >= 1 and caps:
-            tomos[int(n)] = caps
+        if n is not None and n.is_integer() and n >= 1:
+            normales = sorted({c for c in caps if numero_normal(c)})
+            if normales:
+                tomos[int(n)] = normales
+    avisos = []
+    vistos: dict[float, int] = {}
+    for tomo in sorted(tomos, reverse=True):          # del último al primero
+        repetidos = [c for c in tomos[tomo] if c in vistos]
+        for c in repetidos:
+            avisos.append(f"MangaDex pone el cap. {c:g} en los tomos {tomo} y {vistos[c]}: "
+                          f"se queda en el {vistos[c]}")
+        tomos[tomo] = [c for c in tomos[tomo] if c not in vistos]
+        for c in tomos[tomo]:
+            vistos[c] = tomo
+    return {t: c for t, c in tomos.items() if c}, avisos
+
+
+def confirmados(ctx: Contexto) -> list[int]:
+    tomos, _ = reparto_limpio(ctx.reparto)
     pub = ctx.publicacion
     resultado = []
     for n in sorted(tomos):
@@ -68,9 +89,10 @@ def planificar(serie: Serie, analisis: Analisis, ctx: Contexto
     """Devuelve (acciones de tomos, capítulos que esos tomos cubren)."""
     acciones: list[ConstruirTomo] = []
     cubiertos: set[float] = set()
+    limpio, avisos = reparto_limpio(ctx.reparto)
+    ctx.avisos.extend(a for a in avisos if a not in ctx.avisos)
     for tomo in confirmados(ctx):
-        caps = sorted(c for c in ctx.reparto.get(str(tomo), ctx.reparto.get(f"{tomo}.0", []))
-                      if numero_normal(c))
+        caps = limpio.get(tomo, [])
         if not caps:
             continue
         if tomo in ctx.tomos_existentes:

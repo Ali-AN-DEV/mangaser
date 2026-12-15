@@ -45,6 +45,25 @@ class TestConfirmacion(unittest.TestCase):
         ctx = Contexto(reparto={"1": [1, 2], "2": [3, 4]}, publicacion=Publicacion(2, True))
         self.assertEqual(confirmados(ctx), [1, 2])
 
+    def test_capitulo_repetido_en_dos_tomos_queda_en_el_posterior(self):
+        from mangaser.organizadores.volumenes import reparto_limpio
+        reparto = {"8": [69, 70, 79, 79.5, 80], "9": [80, 81, 89], "10": [90]}
+        limpio, avisos = reparto_limpio(reparto)
+        self.assertEqual(limpio[8], [69, 70, 79, 79.5])
+        self.assertEqual(limpio[9], [80, 81, 89])
+        self.assertIn("cap. 80", avisos[0])
+
+    def test_tokyo_ghoul_no_repite_el_80(self):
+        estado = Estado.cargar(carpeta_temporal() / "e.json")
+        cfg = config(seguir="todo", organizar="solo_tomos")
+        versiones = [v(n, "en", True) for n in range(60, 100)]
+        ctx = Contexto(reparto={"8": list(range(69, 81)), "9": list(range(80, 90)), "10": list(range(90, 100))},
+                       publicacion=Publicacion(10, True))
+        tomos = planificar(cfg.series[0], analizar(cfg.series[0], estado, versiones), ctx)
+        numeros = [v.numero for t in tomos for v in t.versiones]
+        self.assertEqual(len(numeros), len(set(numeros)))
+        self.assertEqual(tomos[0].versiones[-1].numero, 79)
+
     def test_ignora_none_y_tomo_cero(self):
         ctx = Contexto(reparto={"0": [0.5], "1": [1], "2": [2], "none": [3]})
         self.assertEqual(confirmados(ctx), [1])

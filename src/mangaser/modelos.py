@@ -71,9 +71,11 @@ class Serie:
 class Config:
     biblioteca: Path
     datos: Path                        # estado, staging, caché
-    papelera: Path                     # lo sustituido va aquí, nunca se borra
+    papelera: Path                     # lo sustituido va aquí; se vacía pasados papelera_dias
     max_descargas: int
     perfiles: dict[str, Perfil]
+    espacio_minimo_gb: float = 20.0    # no descargar si queda menos espacio libre
+    papelera_dias: int = 30            # vaciar de la papelera lo más antiguo (0 = nunca)
     series: tuple[Serie, ...] = field(default_factory=tuple)
 
     def buscar(self, texto: str) -> Serie:
@@ -82,8 +84,10 @@ class Config:
         for serie in self.series:
             if serie.clave == objetivo:
                 return serie
-        # Si no es exacto, vale un trozo del nombre siempre que solo encaje una serie.
-        parecidas = [s for s in self.series if objetivo and objetivo in s.clave]
+        # Si no es exacto, vale un trozo del nombre o sus iniciales ("orv" = Omniscient
+        # Reader's Viewpoint), siempre que solo encaje una serie.
+        parecidas = [s for s in self.series
+                     if objetivo and (objetivo in s.clave or objetivo.replace("-", "") == iniciales(s.clave))]
         if len(parecidas) == 1:
             return parecidas[0]
         if parecidas:
@@ -99,6 +103,11 @@ def slug(texto: str) -> str:
     )
     sin_apostrofos = re.sub(r"['’]", "", sin_tildes.lower())
     return re.sub(r"[^a-z0-9]+", "-", sin_apostrofos).strip("-")
+
+
+def iniciales(clave: str) -> str:
+    """'omniscient-readers-viewpoint' -> 'orv'; 'fairy-tail-100-years-quest' -> 'ft100yq'."""
+    return "".join(p if p.isdigit() else p[0] for p in clave.split("-") if p)
 
 
 def formato_numero(n: float) -> str:

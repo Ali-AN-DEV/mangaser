@@ -38,6 +38,7 @@ class Resultado:
     fallidas: list[str] = field(default_factory=list)
     pendientes: int = 0
     fuente_caida: bool = False
+    sin_espacio: bool = False
 
 
 def _descargas_necesarias(accion: Accion, estado: Estado) -> int:
@@ -60,6 +61,7 @@ def ejecutar(
     max_descargas: int,
     informar: Callable[[str], None] = print,
     descargar_imagen: Callable[[str], bytes] | None = None,
+    hay_espacio: Callable[[], bool] = lambda: True,
 ) -> Resultado:
     """`max_descargas` limita los capítulos descargados por ejecución. Un tomo no se
     parte: si empieza, termina (aunque supere el límite cuando es lo primero)."""
@@ -72,6 +74,11 @@ def ejecutar(
             break
         if necesarias and descargas >= max_descargas:
             r.pendientes = _pendientes(acciones[indice:])
+            break
+        if necesarias and not hay_espacio():
+            r.sin_espacio = True
+            r.pendientes = _pendientes(acciones[indice:])
+            informar("  ✗ queda poco espacio libre en el disco: no se descarga nada más.")
             break
         try:
             texto = _aplicar(accion, config, estado, fuente_de, descargar_imagen, informar)

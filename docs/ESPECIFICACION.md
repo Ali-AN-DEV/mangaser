@@ -203,6 +203,13 @@ El ejemplo completo y comentado está en `ejemplos/series.toml`.
 4. **Si las fuentes no coinciden, no se construye nada:** los capítulos siguen sueltos y se pueden leer igual.
 5. **Comando manual** por si nunca llegan a coincidir: `mangaser tomo <serie> <N> --caps 43-49`.
 
+## Espacio
+
+- **Espacio mínimo** (`espacio_minimo_gb`, 20 por defecto): antes de cada descarga se mira el espacio libre del disco de la biblioteca. Si no llega, no se descarga nada más; el aviso dice cuánto queda y se sigue en otra ejecución.
+- **Papelera con caducidad** (`papelera_dias`, 30 por defecto): lo sustituido va a `<papelera>/<AAAA-MM-DD>/` y, en cada `run`, se vacían las carpetas de fecha con más días. Solo se tocan carpetas con nombre de fecha dentro de la papelera de mangaser. Con `0` no se vacía nunca.
+- **`mangaser espacio`**: cuánto ocupa cada serie, la papelera y los temporales, y cuánto queda libre.
+- **Más adelante (fase 6, con la clave de Komga):** opción para no conservar los capítulos sueltos que ya hayas leído en Komga, para series largas que solo lees una vez.
+
 ## Fuente de capítulos intercambiable
 
 Las webs de scanlation cierran o cambian a menudo:
@@ -219,12 +226,14 @@ MangaFire (a través de mangafire-dl) es la primera implementación. La fuente s
 ## Comandos
 
 ```
-mangaser add <URL> [--si]       # alta automática: título, IDs (MangaDex, AniList, MangaUpdates), carpeta
+mangaser add <URL> [URL...] [--si]  # alta automática (una o varias series): título, IDs (MangaDex, AniList, MangaUpdates), carpeta
                                 #   existente, hasta dónde la tienes y ajustes según el estado de la serie
 mangaser list                   # series con su modo (seguir/organizar/perfil) y su último capítulo (sin conexión)
 mangaser check [serie]          # qué hay en la fuente y el PLAN de acciones (solo lectura)
 mangaser run [serie] [--max N]  # ejecutar el plan (lo que hará el timer)
+mangaser espacio                # cuánto ocupa cada serie, la papelera y el espacio libre
 mangaser --config otra.toml ... # otra configuración (p. ej. la de pruebas)
+# Las series se pueden nombrar por un trozo del nombre o por sus iniciales: "tokyo", "tg", "orv".
 mangaser portada X.cbz --pagina N | --imagen FOTO | --mangadex ID --tomo N
           [--recortar-derecha 0.7 | --recortar-izquierda 0.7] [--vista-previa]
                                 # poner o cambiar la portada de cualquier CBZ (sustituye a cbz-cover)
