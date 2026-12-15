@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .modelos import ORGANIZAR, ORGANIZAR_POR_TIPO, TIPOS, Config, Perfil, Serie
+from .reparto import RepartoError, interpretar as interpretar_reparto
 from .seguimiento import SeguimientoError, interpretar
 
 RUTA_POR_DEFECTO = Path("~/.config/mangaser/series.toml").expanduser()
@@ -95,7 +96,10 @@ def desde_dict(datos: dict[str, Any]) -> Config:
 
 def _perfil(nombre: str, datos: Any) -> Perfil:
     donde = f"[perfiles.{nombre}]"
-    _solo_claves(datos, {"idiomas", "oficial_primero", "mejorar"}, donde)
+    _solo_claves(datos, {"idiomas", "oficial_primero", "mejorar", "cobertura_minima"}, donde)
+    cobertura = datos.get("cobertura_minima", Perfil.cobertura_minima)
+    if not isinstance(cobertura, (int, float)) or isinstance(cobertura, bool) or not 0 < cobertura <= 1:
+        raise ConfigError(f'{donde}: "cobertura_minima" debe estar entre 0 y 1 (p. ej. 0.98)')
     idiomas = datos.get("idiomas", list(Perfil.idiomas))
     if not isinstance(idiomas, list) or not idiomas or not all(
         isinstance(i, str) and i for i in idiomas
@@ -106,12 +110,14 @@ def _perfil(nombre: str, datos: Any) -> Perfil:
         idiomas=tuple(idiomas),
         oficial_primero=_booleano(datos, "oficial_primero", donde, Perfil.oficial_primero),
         mejorar=_booleano(datos, "mejorar", donde, Perfil.mejorar),
+        cobertura_minima=float(cobertura),
     )
 
 
 _CLAVES_SERIE = {
     "nombre", "carpeta", "url", "seguir", "organizar", "perfil", "tipo",
     "mangadex", "mangaupdates", "anilist", "proteger_adoptados", "tengo_hasta",
+    "reparto", "capitulos_por_tomo",
 }
 
 
@@ -159,6 +165,16 @@ def _serie(datos: Any, posicion: int, perfiles: dict[str, Perfil]) -> Serie:
     if tengo is not None and (not isinstance(tengo, (int, float)) or isinstance(tengo, bool)):
         raise ConfigError(f'{donde}: "tengo_hasta" debe ser un número (p. ej. 46)')
 
+    reparto = {}
+    if texto_reparto := _texto(datos, "reparto", donde):
+        try:
+            reparto = interpretar_reparto(texto_reparto)
+        except RepartoError as error:
+            raise ConfigError(f'{donde}: "reparto": {error}') from None
+    por_tomo = datos.get("capitulos_por_tomo")
+    if por_tomo is not None and (not isinstance(por_tomo, int) or isinstance(por_tomo, bool) or por_tomo < 1):
+        raise ConfigError(f'{donde}: "capitulos_por_tomo" debe ser un número entero ≥ 1')
+
     return Serie(
         nombre=nombre,
         carpeta=carpeta,
@@ -172,6 +188,8 @@ def _serie(datos: Any, posicion: int, perfiles: dict[str, Perfil]) -> Serie:
         anilist=anilist,
         proteger_adoptados=_booleano(datos, "proteger_adoptados", donde, True),
         tengo_hasta=float(tengo) if tengo is not None else None,
+        reparto=reparto,
+        capitulos_por_tomo=por_tomo,
     )
 
 

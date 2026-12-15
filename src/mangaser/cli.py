@@ -28,7 +28,6 @@ from .fuentes import Fuente, FuenteDesconocida, FuenteNoDisponible, para_url
 from .modelos import Config, Serie, formato_numero
 from .contexto import Contexto, cargar as cargar_contexto
 from .organizadores import planificar
-from .organizadores.volumenes import confirmados
 
 SALIDA_OK, SALIDA_CONFIG, SALIDA_FUENTE, SALIDA_FALLOS, SALIDA_OCUPADO, SALIDA_ESPACIO = 0, 1, 3, 4, 5, 6
 
@@ -361,14 +360,19 @@ def _mostrar(a: Analisis, acciones: list[Accion], ctx: Contexto) -> None:
               + ("…" if len(a.sin_version_aceptable) > 15 else ""))
     for m in a.mejoras:
         print(f"    mejora posible (fase 5): cap. {formato_numero(m.numero)} {describir(m.actual)} → {describir(m.mejor)}")
-    if s.organizar != "capitulos" and ctx.reparto:
+    if a.idioma_principal:
+        cobertura = ", ".join(f"{i} {c:.0%}" for i, c in a.cobertura.items())
+        print(f"    idioma principal: {a.idioma_principal}  ({cobertura}; mínimo {s.perfil.cobertura_minima:.0%})")
+    if s.organizar != "capitulos" and (ctx.reparto or ctx.manuales):
         pub = ctx.publicacion
         publicados = (f"{pub.tomos} publicados{' (terminada)' if pub.terminada else ''}"
                       if pub and pub.tomos is not None else "publicados: ¿?")
-        conf = confirmados(ctx)
-        print(f"    tomos: MangaDex conoce {sum(1 for k in ctx.reparto if k != 'none')} · {publicados}"
-              f" · confirmados: {', '.join(map(str, conf)) or 'ninguno'}"
-              + (f" · ya existen: {', '.join(map(str, sorted(ctx.tomos_existentes)))}" if ctx.tomos_existentes else ""))
+        origen = f"MangaDex conoce {sum(1 for k in ctx.reparto if k != 'none')}"
+        if ctx.manuales:
+            origen += f" · tu reparto: {len(ctx.manuales)}"
+        print(f"    tomos: {origen} · {publicados}"
+              f" · confirmados: {_rangos(ctx.confirmados) or 'ninguno'}"
+              + (f" · ya existen: {_rangos(sorted(ctx.tomos_existentes))}" if ctx.tomos_existentes else ""))
     for aviso in ctx.avisos:
         print(f"    aviso: {aviso}")
     if not acciones:
@@ -379,6 +383,21 @@ def _mostrar(a: Analisis, acciones: list[Accion], ctx: Contexto) -> None:
         print(f"      - {accion.describir()}")
     if len(acciones) > 25:
         print(f"      … y {len(acciones) - 25} más")
+
+
+def _rangos(numeros: list[int]) -> str:
+    """[1,2,3,5,7,8] -> '1-3, 5, 7-8'."""
+    trozos, inicio, anterior = [], None, None
+    for n in numeros:
+        if inicio is not None and n == anterior + 1:
+            anterior = n
+            continue
+        if inicio is not None:
+            trozos.append(f"{inicio}-{anterior}" if anterior != inicio else str(inicio))
+        inicio = anterior = n
+    if inicio is not None:
+        trozos.append(f"{inicio}-{anterior}" if anterior != inicio else str(inicio))
+    return ", ".join(trozos)
 
 
 def _si_no(valor: bool) -> str:

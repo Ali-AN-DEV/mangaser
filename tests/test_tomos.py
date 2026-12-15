@@ -93,11 +93,12 @@ class TestPlanTomos(unittest.TestCase):
         tomos = [a for a in acciones if isinstance(a, ConstruirTomo)]
         sueltos = [a.version.numero for a in acciones if isinstance(a, DescargarCapitulo)]
         self.assertEqual([t.tomo for t in tomos], [1, 2, 3, 4, 5, 6])
-        # El tomo 2 está completo en es-la (8-14): perfil es > es-la > en.
-        self.assertEqual([t.idioma for t in tomos], ["en", "es-la", "en", "en", "en", "en"])
+        # es-la solo tiene 16 de 47 capítulos: la serie entera va en inglés (un idioma por serie),
+        # aunque el tomo 2 esté completo en es-la.
+        self.assertEqual([t.idioma for t in tomos], ["en"] * 6)
         self.assertEqual([x.numero for x in tomos[2].versiones], [15, 15.5, 16, 17, 18, 19, 20, 21])
         self.assertEqual(tomos[0].portadas, (("en", "https://x/1.jpg"),))
-        self.assertEqual(tomos[1].portadas[0][0], "es-la")       # portada del idioma del tomo
+        self.assertEqual(tomos[1].portadas[0][0], "en")          # portada del idioma del tomo
         self.assertEqual(tomos[0].relativo, "Jaadugar/Jaadugar - Volume 01.cbz")
         self.assertEqual(sueltos, [43, 44, 45, 46])                # el 7 sigue suelto
 

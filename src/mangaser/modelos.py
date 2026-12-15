@@ -42,6 +42,9 @@ class Perfil:
     idiomas: tuple[str, ...] = ("es", "es-la", "en")
     oficial_primero: bool = True
     mejorar: bool = True
+    # Un idioma por serie: el primero del perfil que tenga al menos esta fracción de
+    # los capítulos que te interesan. Los huecos se rellenan con otro idioma.
+    cobertura_minima: float = 0.98
 
 
 @dataclass(frozen=True)
@@ -60,6 +63,9 @@ class Serie:
     anilist: int | None = None
     proteger_adoptados: bool = True
     tengo_hasta: float | None = None   # último capítulo que ya tienes (en tus tomos)
+    # Reparto en tomos indicado por ti (para series sin datos en MangaDex):
+    reparto: dict[int, tuple[float, float]] = field(default_factory=dict)   # tomo -> (desde, hasta)
+    capitulos_por_tomo: int | None = None
 
     @property
     def clave(self) -> str:

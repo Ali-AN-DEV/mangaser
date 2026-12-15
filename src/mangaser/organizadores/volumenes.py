@@ -18,6 +18,7 @@ from ..analisis import Analisis
 from ..contexto import Contexto
 from ..modelos import Serie, Version, numero_normal
 from ..perfil import puntuacion
+from ..reparto import dentro, enteros_esperados, por_cantidad
 
 
 def nombre_tomo(serie: Serie, tomo: int) -> str:
@@ -71,8 +72,12 @@ def reparto_limpio(reparto: dict[str, list[float]]
     return {t: c for t, c in tomos.items() if c}, avisos, dudosos
 
 
-def confirmados(ctx: Contexto) -> list[int]:
-    tomos, _, dudosos = reparto_limpio(ctx.reparto)
+def confirmados(ctx: Contexto, tomos: dict[int, list[float]] | None = None,
+                dudosos: set[int] | None = None) -> list[int]:
+    """Tomos de MangaDex que se pueden montar (ver reglas arriba)."""
+    if tomos is None:
+        tomos, _, dudosos = reparto_limpio(ctx.reparto)
+    dudosos = dudosos or set()
     pub = ctx.publicacion
     resultado = []
     for n in sorted(tomos):
@@ -89,7 +94,13 @@ def confirmados(ctx: Contexto) -> list[int]:
 
 def elegir_versiones(capitulos: list[float], analisis: Analisis, serie: Serie
                      ) -> tuple[str, list[Version]] | None:
-    for idioma in serie.perfil.idiomas:
+    """Un idioma para todo el tomo: el principal de la serie si lo tiene completo;
+    si no, el primero del perfil que lo tenga completo."""
+    orden = list(serie.perfil.idiomas)
+    if analisis.idioma_principal in orden:
+        orden.remove(analisis.idioma_principal)
+        orden.insert(0, analisis.idioma_principal)
+    for idioma in orden:
         elegidas = []
         for cap in capitulos:
             candidatas = [v for v in analisis.versiones.get(cap, []) if v.idioma == idioma]
@@ -101,15 +112,52 @@ def elegir_versiones(capitulos: list[float], analisis: Analisis, serie: Serie
     return None
 
 
+def tomos_manuales(serie: Serie, ctx: Contexto, disponibles: list[float]
+                   ) -> dict[int, list[float]]:
+    """Tomos del reparto que tú indicas (reparto o capitulos_por_tomo), con los
+    capítulos disponibles que caen en cada tramo. Si a un tramo le falta algún
+    capítulo entero, el tomo no se monta (aviso) y sus capítulos siguen sueltos."""
+    tramos = dict(serie.reparto)
+    if serie.capitulos_por_tomo:
+        if ctx.publicacion and ctx.publicacion.tomos:
+            for tomo, tramo in por_cantidad(serie.capitulos_por_tomo, ctx.publicacion.tomos).items():
+                tramos.setdefault(tomo, tramo)       # lo escrito en `reparto` manda
+        else:
+            ctx.avisos.append("capitulos_por_tomo necesita saber cuántos tomos hay publicados "
+                              "(MangaUpdates); mientras tanto, usa reparto = \"1-9, 10-18, ...\"")
+    disponibles_set = set(disponibles)
+    tomos: dict[int, list[float]] = {}
+    for tomo, (desde, hasta) in sorted(tramos.items()):
+        faltan = [n for n in enteros_esperados(desde, hasta) if n not in disponibles_set]
+        if faltan:
+            ctx.avisos.append(f"tomo {tomo} (tu reparto {desde:g}–{hasta:g}): faltan en la fuente los caps. "
+                              + ", ".join(f"{n:g}" for n in faltan[:8]) + ("…" if len(faltan) > 8 else "")
+                              + "; se queda en capítulos sueltos")
+            continue
+        tomos[tomo] = sorted(c for c in disponibles if dentro(c, desde, hasta))
+    return tomos
+
+
 def planificar(serie: Serie, analisis: Analisis, ctx: Contexto
                ) -> tuple[list[ConstruirTomo], set[float]]:
     """Devuelve (acciones de tomos, capítulos que esos tomos cubren)."""
     acciones: list[ConstruirTomo] = []
     cubiertos: set[float] = set()
-    limpio, avisos, _ = reparto_limpio(ctx.reparto)
+
+    # Reparto: el de MangaDex (corregido), con tus tomos manuales por encima.
+    limpio, avisos, dudosos = reparto_limpio(ctx.reparto)
     ctx.avisos.extend(a for a in avisos if a not in ctx.avisos)
-    for tomo in confirmados(ctx):
-        caps = limpio.get(tomo, [])
+    manuales = tomos_manuales(serie, ctx, sorted(analisis.versiones)) if (serie.reparto or serie.capitulos_por_tomo) else {}
+    ctx.manuales = set(manuales)
+    capitulos_manuales = {c for caps in manuales.values() for c in caps}
+    for tomo in list(limpio):                 # lo que tú repartes no sale de MangaDex
+        limpio[tomo] = [c for c in limpio[tomo] if c not in capitulos_manuales]
+    limpio = {t: c for t, c in limpio.items() if c and t not in manuales}
+    ctx.confirmados = sorted(set(confirmados(ctx, limpio, dudosos)) | set(manuales))
+    todos = {**limpio, **manuales}
+
+    for tomo in ctx.confirmados:
+        caps = todos.get(tomo, [])
         if not caps:
             continue
         if tomo in ctx.tomos_existentes:

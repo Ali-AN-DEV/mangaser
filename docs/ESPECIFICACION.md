@@ -201,7 +201,18 @@ El ejemplo completo y comentado está en `ejemplos/series.toml`.
      1. Si la primera página del tomo **ya es** una de las portadas de MangaDex de ese tomo (se comparan las imágenes con un dHash, aunque cambie el tamaño), no se añade nada. Pasa con los tomos montados con capítulos oficiales.
      2. Si no, se añade la primera que tenga **buena calidad** (al menos 500×700 y forma vertical de tomo), en este orden: **idioma del tomo** (español: es > es-la), después **inglés** y, solo si no hay otra, **japonés**.
 4. **Si las fuentes no coinciden, no se construye nada:** los capítulos siguen sueltos y se pueden leer igual.
-5. **Comando manual** por si nunca llegan a coincidir: `mangaser tomo <serie> <N> --caps 43-49`.
+5. **Reparto indicado por ti**, para las series que MangaDex no reparte (las licenciadas, como Fairy Tail 100YQ) o reparte mal (NANA). `check` avisa de que falta y te sugiere qué escribir:
+
+   ```toml
+   reparto = "1-9, 10-18, 19-27"     # tomos 1, 2, 3...
+   reparto = "1=0-2, 2=3-4"          # solo esos tomos; el resto sigue saliendo de MangaDex
+   capitulos_por_tomo = 9            # todos los tomos publicados (según MangaUpdates), de 9 en 9
+   ```
+
+   - Los extras (9.5) van en el tomo de su capítulo entero.
+   - Un tomo solo se monta si **todos** los capítulos enteros de su tramo existen en la fuente; si no, se queda en sueltos con un aviso.
+   - Lo que pase de tus tramos sigue suelto.
+   - Tus tomos se dan por confirmados: los has comprobado tú.
 
 ## Espacio
 
@@ -255,7 +266,7 @@ mangaser remove <serie>         # deja de seguirla (no borra archivos)
 | La fuente cambia, cierra o la bloquea LaLiga | Fuente intercambiable, reintento cada hora y aviso de Kuma solo tras 24 horas sin una ejecución correcta |
 | Komga, al detectar que el archivo cambió, podría reiniciar el progreso de ese libro | Se comprueba en la fase 3 con la biblioteca de pruebas |
 | Komf podría intentar poner portadas de tomo a los capítulos sueltos | Se comprueba en la fase 6 |
-| Construir un tomo con un reparto erróneo | Doble condición (MangaUpdates más el tomo N+1 en MangaDex); mientras tanto, los capítulos siguen sueltos y legibles |
+| Construir un tomo con un reparto erróneo | Doble condición (MangaUpdates más el tomo N+1 en MangaDex). Un capítulo en dos tomos solo se corrige en el caso claro de frontera (Tokyo Ghoul, cap. 80); cualquier otro solapamiento (NANA) deja esos tomos sin montar y avisa. Mientras tanto, los capítulos siguen sueltos y legibles |
 | Perder tomos curados a mano | Copia de seguridad al adoptar la carpeta, más `proteger_adoptados = true` |
 | Secretos en un repositorio público | `.env` y configuración fuera del repositorio, más `.gitignore` |
 

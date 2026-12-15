@@ -14,6 +14,7 @@ biblioteca = "/mnt/media/Manga"
 idiomas = ["es", "es-la", "en"]   # orden de preferencia: es (España) > es-la > en
 oficial_primero = true            # en el mismo idioma, la oficial
 mejorar = true                    # sustituir por versiones mejores (fase 5)
+cobertura_minima = 0.98           # un idioma por serie: el primero con ≥ 98 % de los capítulos
 
 [perfiles.solo_ingles]
 idiomas = ["en"]
@@ -23,6 +24,8 @@ idiomas = ["en"]
 #   organizar = "tomos"    | "solo_tomos" | "capitulos"   (manhwa: "capitulos" por defecto)
 #   perfil    = "normal"
 #   tipo      = "manga"    | "manhwa"
+#   reparto   = "1-9, 10-18, ..."  o  capitulos_por_tomo = 9
+#               (solo si MangaDex no sabe repartir la serie en tomos: `check` te avisa)
 
 [[serie]]
 nombre = "Jaadugar"

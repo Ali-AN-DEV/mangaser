@@ -27,7 +27,7 @@ class TestEjecutor(unittest.TestCase):
         return r, Estado.cargar(cfg.datos / "estado.json")
 
     def test_descarga_con_comicinfo_y_estado(self):
-        fuente = FuenteFalsa([v(105, "es", True, "La bruja"), v(105), v(106)])
+        fuente = FuenteFalsa([v(105, "es", True, "La bruja"), v(105), v(106), v(106, "es", True)])
         r, estado = self.correr(fuente, seguir="desde:105")
         self.assertEqual((len(r.hechas), r.fallidas, r.pendientes), (2, [], 0))
 

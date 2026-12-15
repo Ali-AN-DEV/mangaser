@@ -17,6 +17,9 @@ from .mangaupdates import Publicacion
 from .modelos import Config, Serie
 
 HORAS_CACHE = 12
+AYUDA_REPARTO = ('Si quieres tomos, dime el reparto en su bloque de series.toml: '
+                 'reparto = "1-9, 10-18, ..." o capitulos_por_tomo = 9 '
+                 '(búscalo en Wikipedia: «List of {nombre} chapters»)')
 
 
 @dataclass
@@ -27,6 +30,8 @@ class Contexto:
     # (tomo, idioma del tomo) -> [(idioma, url), ...] en orden de preferencia
     portadas_de: Callable[[int, str], list[tuple[str, str]]] = lambda tomo, idioma: []
     avisos: list[str] = field(default_factory=list)
+    confirmados: list[int] = field(default_factory=list)            # lo rellena la planificación
+    manuales: set[int] = field(default_factory=set)                 # tomos con reparto indicado por ti
 
 
 class Cache:
@@ -59,17 +64,27 @@ def cargar(serie: Serie, config: Config, estado: Estado) -> Contexto:
     ctx.tomos_existentes |= analizar_carpeta(config.biblioteca / serie.carpeta).tomos
     if serie.organizar == "capitulos":
         return ctx
-    if not serie.mangadex:
-        ctx.avisos.append("sin ID de MangaDex: no sé qué capítulos forman cada tomo")
-        return ctx
-
+    manual = bool(serie.reparto or serie.capitulos_por_tomo)
     cache = Cache(config.datos / "cache")
-    try:
-        ctx.reparto = cache.obtener(f"reparto-{serie.mangadex}", HORAS_CACHE,
-                                    lambda: mangadex.reparto(serie.mangadex))
-    except Exception as error:   # red, API caída...: sin tomos esta vez
-        ctx.avisos.append(f"MangaDex no responde ({type(error).__name__}): sin tomos esta vez")
-        return ctx
+
+    if serie.mangadex:
+        try:
+            ctx.reparto = cache.obtener(f"reparto-{serie.mangadex}", HORAS_CACHE,
+                                        lambda: mangadex.reparto(serie.mangadex))
+        except Exception as error:   # red, API caída...: sin tomos de MangaDex esta vez
+            ctx.avisos.append(f"MangaDex no responde ({type(error).__name__}): sin tomos esta vez")
+            if not manual:
+                return ctx
+
+        def portadas_de(tomo: int, idioma: str) -> list[tuple[str, str]]:
+            try:
+                todas = cache.obtener(f"portadas-{serie.mangadex}", 24,
+                                      lambda: mangadex.portadas(serie.mangadex))
+            except Exception:
+                return []
+            return mangadex.candidatas_portada(todas, tomo, mangadex.preferencia_portada(idioma))
+
+        ctx.portadas_de = portadas_de
 
     if serie.mangaupdates:
         try:
@@ -80,13 +95,10 @@ def cargar(serie: Serie, config: Config, estado: Estado) -> Contexto:
             ctx.avisos.append(f"MangaUpdates no responde ({type(error).__name__}): "
                               "solo se cierran tomos seguidos de otro")
 
-    def portadas_de(tomo: int, idioma: str) -> list[tuple[str, str]]:
-        try:
-            todas = cache.obtener(f"portadas-{serie.mangadex}", 24,
-                                  lambda: mangadex.portadas(serie.mangadex))
-        except Exception:
-            return []
-        return mangadex.candidatas_portada(todas, tomo, mangadex.preferencia_portada(idioma))
-
-    ctx.portadas_de = portadas_de
+    if not manual and not any(k != "none" and v for k, v in ctx.reparto.items()):
+        publicados = (f" (MangaUpdates: {ctx.publicacion.tomos} tomos publicados)"
+                      if ctx.publicacion and ctx.publicacion.tomos else "")
+        origen = "MangaDex no sabe" if serie.mangadex else "Sin ID de MangaDex no sé"
+        ctx.avisos.append(f"{origen} qué capítulos forman cada tomo{publicados}: "
+                          "de momento, capítulos sueltos. " + AYUDA_REPARTO.format(nombre=serie.nombre))
     return ctx
