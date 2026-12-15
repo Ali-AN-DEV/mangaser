@@ -4,7 +4,7 @@ import tomllib
 import unittest
 import zipfile
 
-from mangaser.alta import anadir_a_config, bloque_toml, proponer
+from mangaser.alta import anadir_a_config, bloque_toml, proponer, quitar_de_config
 from mangaser.biblioteca import analizar_carpeta, buscar_carpeta, nombre_carpeta
 from mangaser.config import ConfigError, cargar, desde_dict
 from mangaser.mangadex import FichaMangaDex, interpretar_busqueda
@@ -170,6 +170,23 @@ class TestEscribirConfig(unittest.TestCase):
         with self.assertRaises(ConfigError):
             anadir_a_config(ruta, {"nombre": "X", "carpeta": "X", "url": "no-es-url"})
         self.assertEqual(ruta.read_text(encoding="utf-8"), original)
+
+    def test_quitar_una_serie_deja_el_resto(self):
+        ruta = carpeta_temporal() / "series.toml"
+        ruta.write_text(
+            '# mi config\n[general]\nbiblioteca = "/tmp"\n\n[perfiles.normal]\nidiomas = ["en"]\n\n'
+            '[[serie]]\nnombre = "A"\ncarpeta = "A"\nurl = "https://mangafire.to/title/a"\n\n'
+            '# comentario de B\n[[serie]]\nnombre = "Omniscient Reader"\ncarpeta = "OR"\n'
+            'url = "https://mangafire.to/title/b"\ntipo = "manhwa"\n\n'
+            '[[serie]]\nnombre = "C"\ncarpeta = "C"\nurl = "https://mangafire.to/title/c"\n', encoding="utf-8")
+        quitado = quitar_de_config(ruta, "Omniscient Reader")
+        self.assertIn('tipo = "manhwa"', quitado)
+        config = cargar(ruta)
+        self.assertEqual([s.nombre for s in config.series], ["A", "C"])
+        self.assertTrue(ruta.read_text(encoding="utf-8").startswith("# mi config"))
+        self.assertTrue(ruta.with_name("series.toml.bak").exists())
+        with self.assertRaisesRegex(ConfigError, "No encuentro"):
+            quitar_de_config(ruta, "Omniscient Reader")
 
     def test_bloque_con_comillas_y_tildes(self):
         bloque = bloque_toml({"nombre": 'Dice "hola" — Adiós', "anilist": 1})

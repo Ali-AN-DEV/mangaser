@@ -179,3 +179,37 @@ def anadir_a_config(ruta: Path, ajustes: dict) -> None:
         f.flush()
         os.fsync(f.fileno())
     os.replace(temporal, ruta)
+
+
+def quitar_de_config(ruta: Path, nombre: str) -> str:
+    """Quita el bloque [[serie]] con ese nombre de series.toml, sin tocar el resto.
+
+    Solo cambia la configuración: los archivos de la serie y su estado se quedan.
+    Guarda una copia .bak y comprueba que el resultado sigue siendo válido.
+    Devuelve el bloque quitado (para mostrarlo).
+    """
+    original = ruta.read_text(encoding="utf-8")
+    lineas = original.splitlines(keepends=True)
+    inicios = [i for i, l in enumerate(lineas) if l.strip() == "[[serie]]"]
+    for n, inicio in enumerate(inicios):
+        # El bloque acaba en la siguiente cabecera ([[serie]], [perfiles.x]...) o al final.
+        fin = next((i for i in range(inicio + 1, len(lineas))
+                    if lineas[i].lstrip().startswith("[")), len(lineas))
+        bloque = "".join(lineas[inicio:fin])
+        try:
+            datos = tomllib.loads(bloque)["serie"][0]
+        except (tomllib.TOMLDecodeError, KeyError, IndexError):
+            continue
+        if datos.get("nombre") == nombre:
+            # Comentarios justo encima del bloque: se quedan (pueden ser de otra cosa).
+            nuevo = "".join(lineas[:inicio]).rstrip("\n") + "\n\n" + "".join(lineas[fin:]).lstrip("\n")
+            desde_dict(tomllib.loads(nuevo))         # si no es válido, lanza ConfigError
+            ruta.with_name(ruta.name + ".bak").write_text(original, encoding="utf-8")
+            temporal = ruta.with_name(ruta.name + ".tmp")
+            with open(temporal, "w", encoding="utf-8") as f:
+                f.write(nuevo.rstrip("\n") + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temporal, ruta)
+            return bloque
+    raise ConfigError(f"No encuentro el bloque de «{nombre}» en {ruta}")

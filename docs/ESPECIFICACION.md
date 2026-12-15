@@ -249,7 +249,7 @@ mangaser portada X.cbz --pagina N | --imagen FOTO | --mangadex ID --tomo N
           [--recortar-derecha 0.7 | --recortar-izquierda 0.7] [--vista-previa]
                                 # poner o cambiar la portada de cualquier CBZ (sustituye a cbz-cover)
 mangaser tomo <serie> <N> ...   # cierre manual de un tomo (pendiente)
-mangaser remove <serie>         # deja de seguirla (no borra archivos)
+mangaser remove <serie> [--si]  # deja de seguirla: quita su bloque de series.toml (con .bak); no borra archivos
 ```
 
 ## Datos de la fase 1 (Jaadugar, 14-dic-2026)

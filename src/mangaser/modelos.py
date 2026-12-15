@@ -99,7 +99,8 @@ class Config:
         if parecidas:
             nombres = ", ".join(s.nombre for s in parecidas)
             raise KeyError(f"«{texto}» encaja con varias series: {nombres}. Sé más concreto.")
-        raise KeyError(f"No sigo ninguna serie llamada «{texto}».")
+        nombres = ", ".join(f"{s.nombre} [{s.clave}]" for s in self.series) or "ninguna"
+        raise KeyError(f"No sigo ninguna serie llamada «{texto}». Sigo: {nombres}")
 
 
 def slug(texto: str) -> str:

@@ -63,6 +63,9 @@ def main(argv: list[str] | None = None) -> int:
                       help="igual, con la parte izquierda (ediciones japonesas)")
     p_por.add_argument("--vista-previa", action="store_true",
                        help="no tocar el CBZ: guardar la portada resultante en /tmp para verla antes")
+    p_rm = sub.add_parser("remove", help="dejar de seguir una serie (no borra archivos)")
+    p_rm.add_argument("serie", help="nombre, trozo del nombre o iniciales")
+    p_rm.add_argument("--si", action="store_true", help="no preguntar")
     sub.add_parser("list", help="series seguidas y cómo están configuradas (sin conexión)")
     sub.add_parser("espacio", help="cuánto ocupa cada serie, la papelera y el espacio libre")
     p_check = sub.add_parser("check", help="qué hay en la fuente y qué haría (solo lectura)")
@@ -91,6 +94,8 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  {error}", file=sys.stderr)
                     codigo = max(codigo, SALIDA_CONFIG)
             return codigo
+        if args.comando == "remove":
+            return cmd_remove(config, args.config or ruta_config(), args)
         series = _elegir(config, getattr(args, "serie", None))
     except (ConfigError, KeyError, FuenteDesconocida) as error:
         print(f"Error de configuración: {error.args[0] if error.args else error}", file=sys.stderr)
@@ -217,6 +222,22 @@ def cmd_portada(args) -> int:
         print(f"No se pudo: {error}", file=sys.stderr)
         return SALIDA_FALLOS
     print(f"{args.archivo.name}: {texto}")
+    return SALIDA_OK
+
+
+def cmd_remove(config: Config, ruta: Path, args) -> int:
+    from .alta import quitar_de_config
+
+    serie = config.buscar(args.serie)
+    print(f"Se dejará de seguir «{serie.nombre}» (carpeta «{serie.carpeta}»).")
+    print("No se borra ningún archivo: la carpeta y lo descargado se quedan donde están.")
+    if not args.si:
+        respuesta = input("¿Quitar de la configuración? [s/N] ").strip().lower()
+        if respuesta not in ("s", "si", "sí", "y", "yes"):
+            print("No se ha cambiado nada.")
+            return SALIDA_OK
+    quitar_de_config(ruta, serie.nombre)
+    print(f"Quitada. Copia anterior en {ruta.name}.bak.")
     return SALIDA_OK
 
 
