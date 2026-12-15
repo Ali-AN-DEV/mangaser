@@ -82,6 +82,9 @@ class Config:
     perfiles: dict[str, Perfil]
     espacio_minimo_gb: float = 20.0    # no descargar si queda menos espacio libre
     papelera_dias: int = 30            # vaciar de la papelera lo más antiguo (0 = nunca)
+    copias: Path = Path("~/copias/mangaser").expanduser()   # copia de una carpeta al adoptarla
+    komga_url: str = ""                # p. ej. http://localhost:25600
+    komga_biblioteca: str = ""         # ID de la biblioteca en Komga
     series: tuple[Serie, ...] = field(default_factory=tuple)
 
     def buscar(self, texto: str) -> Serie:

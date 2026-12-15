@@ -8,6 +8,13 @@ biblioteca = "/mnt/media/Manga"
 # papelera = "~/papelera-homelab/mangaser"   # lo sustituido va aquí antes de desaparecer
 # papelera_dias = 30                   # se vacía lo que lleve más de 30 días (0 = nunca)
 # espacio_minimo_gb = 20               # por debajo de esto, no se descarga nada
+# copias = "~/copias/mangaser"         # copia de una carpeta tuya cuando `add` la adopta
+
+# Komga: tras cada ejecución con novedades se pide un escaneo de la biblioteca.
+# La clave API va en ~/.config/mangaser/.env (KOMGA_API_KEY=...), no aquí.
+[komga]
+url = "http://localhost:25600"
+biblioteca_id = "0SDTTA2HQKW41"     # el ID de tu biblioteca de manga en Komga
 
 # Perfiles de calidad. Cada serie usa "normal" salvo que diga otro.
 [perfiles.normal]

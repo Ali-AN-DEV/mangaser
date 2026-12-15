@@ -1,0 +1,23 @@
+# mangaser: ejecución única (la lanza mangaser.timer cada hora).
+# Instalar: sudo cp systemd/mangaser.* /etc/systemd/system/ && sudo systemctl daemon-reload
+# Si tu usuario o tus rutas son otras, cambia User, Group y ExecStart.
+
+[Unit]
+Description=mangaser: seguir manga en emisión
+Wants=network-online.target
+After=network-online.target docker.service
+# La biblioteca está en /mnt/media: no empezar sin ella
+RequiresMountsFor=/mnt/media
+
+[Service]
+Type=oneshot
+User=alio21
+Group=alio21
+ExecStart=/home/alio21/proyectos/mangaser/.venv/bin/mangaser run
+# 3 = la fuente no responde (bloqueo de LaLiga, caída); 5 = otra ejecución en marcha
+# (p. ej. una importación en tmux): ninguno es un fallo del servicio
+SuccessExitStatus=3 5
+# Que no moleste a Jellyfin ni a Immich: poca prioridad de CPU y de disco
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=2h

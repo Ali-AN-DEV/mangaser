@@ -4,7 +4,7 @@ Sigue series de manga en emisión, descarga cada capítulo nuevo y lo organiza e
 
 Pensado para un homelab modesto: se ejecuta unos segundos con un timer de systemd y no deja nada en marcha.
 
-Estado: en desarrollo (fase 4 de 6: capítulos sueltos y tomos con portada). Ver [docs/ESPECIFICACION.md](docs/ESPECIFICACION.md).
+Estado: fases 0–4 y 6 hechas (seguimiento, tomos con portada, espacio, avisos y timer). Pendiente: fase 5 (mejoras de versión). Ver [docs/ESPECIFICACION.md](docs/ESPECIFICACION.md).
 
 ## Instalación (desarrollo)
 
@@ -21,10 +21,13 @@ cp ejemplos/series.toml ~/.config/mangaser/series.toml   # y edítalo
 
 ```bash
 .venv/bin/mangaser add URL         # seguir una serie (averigua todo y pide confirmación)
+.venv/bin/mangaser importar URL    # seguirla y descargarla entera ya, con progreso
 .venv/bin/mangaser list            # series seguidas (sin conexión)
 .venv/bin/mangaser check           # qué hay en la fuente y qué haría (solo lectura)
 .venv/bin/mangaser run             # hacerlo
 .venv/bin/mangaser portada X.cbz --pagina 3        # poner/cambiar la portada de un CBZ
+.venv/bin/mangaser espacio         # cuánto ocupa cada serie y cuánto queda libre
+.venv/bin/mangaser probar          # comprobar Komga, Discord y Kuma
 .venv/bin/mangaser --config ~/.config/mangaser/pruebas.toml check   # con la configuración de pruebas
 .venv/bin/python -m unittest discover -s tests   # pruebas
 ```

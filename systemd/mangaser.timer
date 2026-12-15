@@ -1,0 +1,19 @@
+# Lanza mangaser.service cada hora.
+# Activar:     sudo systemctl enable --now mangaser.timer
+# Ver:         systemctl list-timers | grep mangaser
+# Registros:   journalctl -u mangaser -e
+# Desactivar:  sudo systemctl disable --now mangaser.timer
+
+[Unit]
+Description=Ejecutar mangaser cada hora
+
+[Timer]
+OnBootSec=10min
+OnCalendar=hourly
+# Un margen aleatorio para no coincidir siempre con otras tareas en punto
+RandomizedDelaySec=10min
+# Si el portátil estaba apagado a la hora, se ejecuta al arrancar
+Persistent=true
+
+[Install]
+WantedBy=timers.target

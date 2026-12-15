@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -35,18 +36,34 @@ class ErrorSeguridad(Exception):
 @dataclass
 class Resultado:
     hechas: list[str] = field(default_factory=list)
+    por_serie: dict[str, list[str]] = field(default_factory=dict)   # para el resumen de Discord
     fallidas: list[str] = field(default_factory=list)
     pendientes: int = 0
     fuente_caida: bool = False
     sin_espacio: bool = False
 
 
-def _descargas_necesarias(accion: Accion, estado: Estado) -> int:
+def descargas_necesarias(accion: Accion, estado: Estado) -> int:
+    """Capítulos que habrá que descargar para hacer esta acción."""
     if isinstance(accion, DescargarCapitulo):
         return 1
     if isinstance(accion, ConstruirTomo):
         return sum(_reutilizable(accion.serie, v, estado) is None for v in accion.versiones)
     return 0
+
+
+def progreso(hechas: int, total: int, segundos: float) -> str:
+    """' · 25/143 caps. · quedan ~14 min' (solo si hay algo que contar)."""
+    if total < 2 or hechas == 0:
+        return ""
+    texto = f"  · {hechas}/{total} caps."
+    if hechas < total:
+        restante = segundos / hechas * (total - hechas)
+        if restante >= 3600:
+            texto += f" · quedan ~{restante / 3600:.1f} h"
+        else:
+            texto += f" · quedan ~{max(1, round(restante / 60))} min"
+    return texto
 
 
 def _pendientes(acciones: list[Accion]) -> int:
@@ -59,16 +76,20 @@ def ejecutar(
     estado: Estado,
     fuente_de: Callable[[Serie], Fuente],
     max_descargas: int,
-    informar: Callable[[str], None] = print,
+    informar: Callable[[str], None] | None = None,
     descargar_imagen: Callable[[str], bytes] | None = None,
     hay_espacio: Callable[[], bool] = lambda: True,
 ) -> Resultado:
     """`max_descargas` limita los capítulos descargados por ejecución. Un tomo no se
     parte: si empieza, termina (aunque supere el límite cuando es lo primero)."""
+    informar = informar or (lambda texto: print(texto, flush=True))
     r = Resultado()
     descargas = 0
+    previstas = [descargas_necesarias(a, estado) for a in acciones]
+    total = min(sum(previstas), max(max_descargas, next((n for n in previstas if n), 0)))
+    inicio = time.monotonic()
     for indice, accion in enumerate(acciones):
-        necesarias = _descargas_necesarias(accion, estado)
+        necesarias = descargas_necesarias(accion, estado)
         if necesarias and descargas > 0 and descargas + necesarias > max_descargas:
             r.pendientes = _pendientes(acciones[indice:])
             break
@@ -94,7 +115,9 @@ def ejecutar(
             continue
         descargas += necesarias
         r.hechas.append(texto)
-        informar(f"  ✓ {texto}")
+        if not isinstance(accion, FijarLineaBase):
+            r.por_serie.setdefault(accion.serie.nombre, []).append(texto.split(" → ")[0])
+        informar(f"  ✓ {texto}{progreso(descargas, total, time.monotonic() - inicio)}")
     return r
 
 

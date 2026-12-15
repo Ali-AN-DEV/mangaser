@@ -40,6 +40,33 @@ class TestPapelera(unittest.TestCase):
         self.assertEqual(legible(3 * 1024**3), "3.0 GB")
 
 
+class TestEstimacion(unittest.TestCase):
+    def test_media_de_referencia_y_medida(self):
+        from mangaser.espacio import MB, estimar, media_por_capitulo
+        biblioteca, datos = carpeta_temporal(), carpeta_temporal()
+        cfg = config(biblioteca=biblioteca, datos=datos, seguir="todo")
+        serie = cfg.series[0]
+        estado = Estado.cargar(datos / "e.json")
+        self.assertEqual(media_por_capitulo(serie, cfg, estado), (10 * MB, False))
+        (biblioteca / "Ichi the Witch").mkdir()
+        for n, tam in ((1, 11 * MB), (2, 13 * MB)):
+            ruta = biblioteca / "Ichi the Witch" / f"c{n}.cbz"
+            ruta.write_bytes(b"x" * tam)
+            estado.registrar_capitulo(serie.clave, str(n), {"idioma": "en", "oficial": False,
+                                                            "archivo": f"Ichi the Witch/c{n}.cbz"})
+        self.assertEqual(media_por_capitulo(serie, cfg, estado), (12 * MB, True))
+        acciones = planificar(serie, analizar(serie, estado, [v(n) for n in range(1, 6)]), Contexto())
+        e = estimar(serie, acciones, cfg, estado)
+        self.assertEqual((e.descargas, e.bytes), (3, 36 * MB))           # caps. 3, 4 y 5
+
+    def test_aviso_si_no_cabe(self):
+        from mangaser.espacio import resumen_espacio
+        cfg = config(biblioteca=carpeta_temporal(), datos=carpeta_temporal())
+        self.assertEqual(len(resumen_espacio(0, cfg)), 1)
+        lineas = resumen_espacio(10**15, cfg)                              # 1 PB: no cabe
+        self.assertIn("No cabe todo", lineas[1])
+
+
 class TestSinEspacio(unittest.TestCase):
     def test_se_para_al_quedarse_sin_espacio(self):
         cfg = config(biblioteca=carpeta_temporal(), datos=carpeta_temporal(), seguir="todo")

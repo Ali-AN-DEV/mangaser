@@ -222,6 +222,28 @@ El ejemplo completo y comentado está en `ejemplos/series.toml`.
 - **`mangaser espacio`**: cuánto ocupa cada serie, la papelera y los temporales, y cuánto queda libre.
 - **Más adelante (fase 6, con la clave de Komga):** opción para no conservar los capítulos sueltos que ya hayas leído en Komga, para series largas que solo lees una vez.
 
+## Integración con el homelab (fase 6)
+
+- **Secretos** en `~/.config/mangaser/.env` (permisos 600; si son más abiertos, mangaser avisa): `KOMGA_API_KEY`, `DISCORD_WEBHOOK` y `KUMA_PUSH`. Cada uno es opcional. Plantilla: `ejemplos/env.ejemplo`.
+- **Komga** (`[komga]` en `series.toml`, con `url` y `biblioteca_id`): si una ejecución añade o cambia algo, se pide un escaneo de la biblioteca (`POST /api/v1/libraries/{id}/scan` con la cabecera `X-API-Key`).
+- **Discord:** un **resumen** por ejecución, solo si hay novedades, fallos o falta de espacio.
+- **Uptime Kuma** (monitor Push con intervalo de 24 h):
+
+| Situación | Latido |
+|---|---|
+| Ejecución correcta, con o sin novedades | `up` |
+| Fuente caída o bloqueada (LaLiga) | ninguno: si dura 24 h, Kuma avisa |
+| Sin espacio, o la biblioteca no existe (¿disco sin montar?) | `down`: Kuma avisa en el momento |
+
+- **`mangaser probar`**: comprueba las tres integraciones y envía un mensaje de prueba.
+- **`run --silencioso`**: ejecución manual sin avisos.
+- **Copia al adoptar:** cuando `add` adopta una carpeta tuya con contenido, la copia antes a `~/copias/mangaser/<carpeta>-<fecha>`, salvo que dejara el disco por debajo del mínimo.
+- **Dos ritmos:** el **timer** va de `max_descargas` en `max_descargas` (20 por defecto): discreto con la fuente y suave con el portátil, de sobra para lo nuevo de cada semana. Las **importaciones** (`mangaser importar`) van sin límite, con progreso y tiempo restante. Si el timer llega mientras hay una importación en marcha, ve el cerrojo y sale sin hacer nada (código 5, que systemd no cuenta como fallo).
+- **Timer de systemd** (`systemd/mangaser.{service,timer}`):
+  - se ejecuta cada hora, con hasta 10 min de margen aleatorio, y al arrancar si se perdió alguna ejecución;
+  - con prioridad baja de CPU y de disco, para no molestar a Jellyfin ni a Immich;
+  - el código 3 (fuente caída) no cuenta como fallo del servicio.
+
 ## Fuente de capítulos intercambiable
 
 Las webs de scanlation cierran o cambian a menudo:
@@ -250,6 +272,9 @@ mangaser portada X.cbz --pagina N | --imagen FOTO | --mangadex ID --tomo N
           [--recortar-derecha 0.7 | --recortar-izquierda 0.7] [--vista-previa]
                                 # poner o cambiar la portada de cualquier CBZ (sustituye a cbz-cover)
 mangaser tomo <serie> <N> ...   # cierre manual de un tomo (pendiente)
+mangaser importar <URL> [URL...] [--si]
+                                # alta + plan con espacio + descarga SIN límite por hora, con progreso
+                                # y tiempo restante: para series completas o primeras importaciones
 mangaser remove <serie> [--si]  # deja de seguirla: quita su bloque de series.toml (con .bak); no borra archivos
 ```
 
@@ -283,5 +308,5 @@ Cada fase deja algo que ya funciona.
 | 3 ✅ | Configuración 0.4 (`url`, `seguir`, `organizar`, `perfiles`, `tipo`), arquitectura planificar → ejecutar, descarga de capítulos sueltos con ComicInfo, `check`, `run` y **`add`** (alta automática). Pruebas con Ichi the Witch en `/mnt/media/MangaPruebas` (`ejemplos/pruebas.toml`) | Solo en la carpeta de pruebas |
 | 4 ✅ | Tomos: MangaUpdates, construcción de tomos a partir de capítulos (con portada de MangaDex dentro del archivo), `solo_tomos` y `mangaser portada`. Pruebas: Jaadugar desde cero y Tokyo Ghoul | Solo en la carpeta de pruebas |
 | 5 | Mejoras (sustituir por versiones mejores) | Solo en la carpeta de pruebas |
-| 6 | Paso a la biblioteca real: copia de seguridad al adoptar, escaneo de Komga, Discord, Kuma y timer | Sí |
+| 6 ✅ | Paso a la biblioteca real: copia de seguridad al adoptar, escaneo de Komga, resumen en Discord, latido de Kuma, `probar` y timer de systemd | Sí |
 | — | `tipo = "manhwa"`, novelas, proyecto B (interfaz en el PC) | Más adelante |

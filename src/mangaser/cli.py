@@ -63,6 +63,10 @@ def main(argv: list[str] | None = None) -> int:
                       help="igual, con la parte izquierda (ediciones japonesas)")
     p_por.add_argument("--vista-previa", action="store_true",
                        help="no tocar el CBZ: guardar la portada resultante en /tmp para verla antes")
+    p_imp = sub.add_parser("importar", help="dar de alta series y descargarlas enteras ya (sin límite por hora)")
+    p_imp.add_argument("urls", nargs="+", metavar="URL", help="URL de cada serie")
+    p_imp.add_argument("--si", action="store_true", help="no preguntar nada")
+    p_imp.add_argument("--max", type=int, default=100_000, help="tope de descargas (por defecto, sin tope)")
     p_rm = sub.add_parser("remove", help="dejar de seguir una serie (no borra archivos)")
     p_rm.add_argument("serie", help="nombre, trozo del nombre o iniciales")
     p_rm.add_argument("--si", action="store_true", help="no preguntar")
@@ -73,6 +77,9 @@ def main(argv: list[str] | None = None) -> int:
     p_run = sub.add_parser("run", help="hacerlo: descargar y organizar")
     p_run.add_argument("serie", nargs="?", help="solo esta serie")
     p_run.add_argument("--max", type=int, help="máximo de descargas en esta ejecución")
+    p_run.add_argument("--silencioso", action="store_true",
+                       help="sin avisos (ni Discord, ni Kuma, ni escaneo de Komga)")
+    sub.add_parser("probar", help="comprobar Komga, Discord y Kuma (envía un mensaje de prueba)")
 
     args = parser.parse_args(argv)
 
@@ -94,6 +101,8 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  {error}", file=sys.stderr)
                     codigo = max(codigo, SALIDA_CONFIG)
             return codigo
+        if args.comando == "importar":
+            return cmd_importar(args)
         if args.comando == "remove":
             return cmd_remove(config, args.config or ruta_config(), args)
         series = _elegir(config, getattr(args, "serie", None))
@@ -107,9 +116,12 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_list(config, estado)
     if args.comando == "espacio":
         return cmd_espacio(config)
+    if args.comando == "probar":
+        return cmd_probar(config, args.config or ruta_config())
     if args.comando == "check":
         return cmd_check(config, estado, series)
-    return cmd_run(config, estado, series, args.max or config.max_descargas)
+    return cmd_run(config, estado, series, args.max or config.max_descargas,
+                   ruta_config=args.config or ruta_config(), silencioso=args.silencioso)
 
 
 def _elegir(config: Config, filtro: str | None) -> list[Serie]:
@@ -156,6 +168,8 @@ def cmd_add(config: Config, ruta: Path, args, url: str) -> int:
         if respuesta not in ("", "s", "si", "sí", "y", "yes"):
             print("No se ha añadido nada.")
             return SALIDA_OK
+    if propuesta.carpeta_existe and not propuesta.contenido.vacio:
+        _copiar_al_adoptar(config, propuesta.carpeta)
     anadir_a_config(ruta, propuesta.ajustes)
     clave = cargar(ruta).buscar(propuesta.ajustes["nombre"]).clave
     opcion = f" --config {args.config}" if args.config else ""
@@ -225,6 +239,59 @@ def cmd_portada(args) -> int:
     return SALIDA_OK
 
 
+def _copiar_al_adoptar(config: Config, carpeta: str) -> None:
+    """Copia de seguridad de una carpeta que mangaser empieza a gestionar."""
+    import shutil
+    from datetime import datetime
+    from .espacio import legible, tamano
+
+    origen = config.biblioteca / carpeta
+    ocupa = tamano(origen)
+    libre = shutil.disk_usage(config.copias.parent if config.copias.parent.exists() else Path.home()).free
+    if libre - ocupa < config.espacio_minimo_gb * 1024**3:
+        print(f"  · No hago copia de «{carpeta}» ({legible(ocupa)}): dejaría el disco por debajo del mínimo.")
+        return
+    destino = config.copias / f"{carpeta}-{datetime.now():%Y%m%d-%H%M}"
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(origen, destino)
+    print(f"  · Copia de seguridad de tu carpeta ({legible(ocupa)}) en {destino}")
+
+
+def cmd_importar(args) -> int:
+    """add + check + run sin límite por hora, para series completas o primeras importaciones."""
+    ruta = args.config or ruta_config()
+    buscadas = {u.rstrip("/") for u in args.urls}
+    args.mangadex = args.carpeta = None
+    for indice, url in enumerate(args.urls, 1):
+        print(f"\n===== Alta {indice}/{len(args.urls)}: {url}")
+        config = cargar(ruta)
+        ya = next((s for s in config.series if s.url.rstrip("/") == url.rstrip("/")), None)
+        if ya:
+            print(f"  Ya la sigues como «{ya.nombre}»: se incluye en la importación.")
+            continue
+        try:
+            cmd_add(config, ruta, args, url)
+        except ConfigError as error:
+            print(f"  {error}", file=sys.stderr)
+
+    config = cargar(ruta)
+    series = [s for s in config.series if s.url.rstrip("/") in buscadas]
+    if not series:
+        print("\nNo hay nada que importar.")
+        return SALIDA_OK
+    print(f"\n===== Plan de importación ({len(series)} serie(s))")
+    estado = Estado.cargar(config.datos / "estado.json")
+    codigo = cmd_check(config, estado, series, sugerir_run=False)
+    if codigo == SALIDA_FUENTE:
+        return codigo
+    if not args.si:
+        respuesta = input("\n¿Descargar ahora? (puede tardar; mejor dentro de tmux) [S/n] ").strip().lower()
+        if respuesta not in ("", "s", "si", "sí", "y", "yes"):
+            print("No se ha descargado nada. Lo hará el timer poco a poco, o vuelve a lanzar `importar`.")
+            return SALIDA_OK
+    return cmd_run(config, estado, series, args.max, ruta_config=ruta, silencioso=False)
+
+
 def cmd_remove(config: Config, ruta: Path, args) -> int:
     from .alta import quitar_de_config
 
@@ -261,11 +328,20 @@ def cmd_list(config: Config, estado: Estado) -> int:
     return SALIDA_OK
 
 
-def cmd_check(config: Config, estado: Estado, series: list[Serie]) -> int:
+def cmd_check(config: Config, estado: Estado, series: list[Serie], sugerir_run: bool = True) -> int:
+    from .espacio import resumen_espacio
+
     planes, codigo = _planificar_todo(series, estado, mostrar_info=True, config=config)
     total = sum(len(acciones) for _, acciones in planes)
-    print(f"Total: {total} acción(es). Para hacerlas: mangaser run")
+    print(f"\nTotal: {total} acción(es)." + (" Para hacerlas: mangaser run" if sugerir_run else ""))
+    for linea in resumen_espacio(_bytes_previstos(planes, config, estado), config):
+        print(linea)
     return codigo
+
+
+def _bytes_previstos(planes, config: Config, estado: Estado) -> int:
+    from .espacio import estimar
+    return sum(estimar(serie, acciones, config, estado).bytes for serie, acciones in planes)
 
 
 def cmd_espacio(config: Config) -> int:
@@ -287,17 +363,23 @@ def cmd_espacio(config: Config) -> int:
     return SALIDA_OK
 
 
-def cmd_run(config: Config, estado: Estado, series: list[Serie], max_descargas: int) -> int:
-    from .espacio import hay_espacio, libre_gb, vaciar_papelera
+def cmd_run(config: Config, estado: Estado, series: list[Serie], max_descargas: int,
+            ruta_config: Path | None = None, silencioso: bool = True) -> int:
+    from .espacio import hay_espacio, libre_gb, resumen_espacio, vaciar_papelera
 
+    avisar = _Avisos(config, ruta_config, activo=not silencioso)
     if not config.biblioteca.is_dir():
         print(f"La biblioteca {config.biblioteca} no existe: no hago nada.", file=sys.stderr)
+        avisar.kuma(False, "la biblioteca no existe (¿disco sin montar?)")
         return SALIDA_CONFIG
     for carpeta in vaciar_papelera(config.papelera, config.papelera_dias):
         print(f"Papelera: vaciado {carpeta.name} (más de {config.papelera_dias} días)")
     if not hay_espacio(config.biblioteca, config.espacio_minimo_gb):
-        print(f"Quedan {libre_gb(config.biblioteca):.1f} GB libres (mínimo {config.espacio_minimo_gb:g} GB):"
-              " no descargo nada. Libera espacio o baja espacio_minimo_gb.", file=sys.stderr)
+        texto = (f"Quedan {libre_gb(config.biblioteca):.1f} GB libres (mínimo {config.espacio_minimo_gb:g} GB):"
+                 " no descargo nada. Libera espacio o baja espacio_minimo_gb.")
+        print(texto, file=sys.stderr)
+        avisar.kuma(False, "sin espacio en el disco")
+        avisar.discord("⚠️ **mangaser**: " + texto)
         return SALIDA_ESPACIO
 
     config.datos.mkdir(parents=True, exist_ok=True)
@@ -313,21 +395,108 @@ def cmd_run(config: Config, estado: Estado, series: list[Serie], max_descargas: 
         acciones = [a for _, lista in planes for a in lista]
         if not acciones:
             print("Nada que hacer.")
-            return codigo
+            if codigo == SALIDA_OK:
+                avisar.kuma(True, "sin novedades")
+            return codigo                     # fuente caída: sin latido (Kuma avisa a las 24 h)
 
-        print(f"\nEjecutando {len(acciones)} acción(es) (máximo {max_descargas} descargas):")
+        print()
+        for linea in resumen_espacio(_bytes_previstos(planes, config, estado), config):
+            print(linea)
+        limite = "sin límite" if max_descargas >= 100_000 else f"máximo {max_descargas} descargas en esta ejecución"
+        print(f"Ejecutando {len(acciones)} acción(es) ({limite}):")
         resultado = ejecutar(acciones, config, estado, _fuente, max_descargas,
                              hay_espacio=lambda: hay_espacio(config.biblioteca, config.espacio_minimo_gb))
 
     print(f"\nHechas: {len(resultado.hechas)} · fallidas: {len(resultado.fallidas)}"
           f" · pendientes para la próxima ejecución: {resultado.pendientes}")
+
+    if resultado.por_serie:
+        avisar.komga()
+    if resultado.por_serie or resultado.fallidas or resultado.sin_espacio:
+        from .avisos import resumen
+        extra = [f"⚠️ Disco casi lleno: quedan {libre_gb(config.biblioteca):.1f} GB; descargas paradas"] \
+            if resultado.sin_espacio else []
+        avisar.discord(resumen(resultado.por_serie, resultado.fallidas, resultado.pendientes, extra))
+
     if resultado.sin_espacio:
+        avisar.kuma(False, "sin espacio en el disco")
         return SALIDA_ESPACIO
     if resultado.fuente_caida:
-        return SALIDA_FUENTE
+        return SALIDA_FUENTE                  # sin latido: si dura 24 h, Kuma avisa
+    if codigo == SALIDA_OK or resultado.hechas:
+        avisar.kuma(True, f"{sum(len(v) for v in resultado.por_serie.values())} novedad(es)")
     if resultado.fallidas:
         return SALIDA_FALLOS
     return codigo
+
+
+class _Avisos:
+    """Komga, Discord y Kuma. Si falta un secreto, esa parte no se usa; si falla,
+    se informa pero nunca se interrumpe la ejecución."""
+
+    def __init__(self, config: Config, ruta_config: Path | None, activo: bool):
+        from .avisos import Secretos, cargar_secretos, ruta_secretos
+        self.config = config
+        self.activo = activo and ruta_config is not None
+        self.s = cargar_secretos(ruta_secretos(ruta_config)) if self.activo else Secretos()
+        if self.s.aviso_permisos:
+            print(f"Aviso: {self.s.aviso_permisos}", file=sys.stderr)
+
+    def _intentar(self, nombre: str, funcion, *args) -> bool:
+        try:
+            funcion(*args)
+            return True
+        except Exception as error:
+            print(f"({nombre}: no se pudo: {type(error).__name__}: {error})", file=sys.stderr)
+            return False
+
+    def komga(self) -> None:
+        if self.activo and self.s.komga_api_key and self.config.komga_url:
+            from .avisos import komga_escanear
+            if self._intentar("Komga", komga_escanear, self.config.komga_url,
+                              self.config.komga_biblioteca, self.s.komga_api_key):
+                print("Komga: escaneo de la biblioteca solicitado.")
+
+    def discord(self, texto: str) -> None:
+        if self.activo and self.s.discord_webhook:
+            from .avisos import discord_enviar
+            self._intentar("Discord", discord_enviar, self.s.discord_webhook, texto)
+
+    def kuma(self, ok: bool, mensaje: str) -> None:
+        if self.activo and self.s.kuma_push:
+            from .avisos import kuma_latido
+            self._intentar("Kuma", kuma_latido, self.s.kuma_push, ok, mensaje)
+
+
+def cmd_probar(config: Config, ruta_config: Path) -> int:
+    from .avisos import (cargar_secretos, discord_enviar, komga_comprobar, kuma_latido,
+                         ruta_secretos)
+
+    ruta = ruta_secretos(ruta_config)
+    s = cargar_secretos(ruta)
+    print(f"Secretos: {ruta} {'(existe)' if ruta.is_file() else '(NO EXISTE)'}")
+    if s.aviso_permisos:
+        print(f"  ⚠ {s.aviso_permisos}")
+    fallos = 0
+
+    def probar(nombre, configurado, funcion, *args):
+        nonlocal fallos
+        if not configurado:
+            print(f"  · {nombre}: sin configurar (se omite)")
+            return
+        try:
+            extra = funcion(*args)
+            print(f"  ✓ {nombre}: correcto" + (f" ({extra})" if extra else ""))
+        except Exception as error:
+            fallos += 1
+            print(f"  ✗ {nombre}: {type(error).__name__}: {error}")
+
+    probar("Komga", bool(s.komga_api_key and config.komga_url),
+           lambda: f"biblioteca «{komga_comprobar(config.komga_url, config.komga_biblioteca, s.komga_api_key)}»")
+    probar("Discord", bool(s.discord_webhook), discord_enviar, s.discord_webhook,
+           "📚 **mangaser**: mensaje de prueba. Si lo ves, los avisos funcionan.")
+    probar("Kuma", bool(s.kuma_push), kuma_latido, s.kuma_push, True, "prueba de mangaser")
+    return SALIDA_FALLOS if fallos else SALIDA_OK
 
 
 def _fuente(serie: Serie) -> Fuente:
@@ -359,14 +528,14 @@ def _planificar_todo(series: list[Serie], estado: Estado, mostrar_info: bool, co
         acciones = planificar(serie, analisis, contexto)
         planes.append((serie, acciones))
         if mostrar_info:
-            _mostrar(analisis, acciones, contexto)
+            _mostrar(analisis, acciones, contexto, config, estado)
         else:
             for aviso in contexto.avisos:
                 print(f"  ({serie.nombre}: {aviso})")
     return planes, codigo
 
 
-def _mostrar(a: Analisis, acciones: list[Accion], ctx: Contexto) -> None:
+def _mostrar(a: Analisis, acciones: list[Accion], ctx: Contexto, config: Config, estado: Estado) -> None:
     s = a.serie
     print(f"\n• {s.nombre}  (seguir: {s.seguir} · organizar: {s.organizar} · perfil: {s.perfil.nombre})")
     idiomas = ", ".join(f"{i}: {n}" for i, n in a.capitulos_por_idioma.items()) or "ninguno"
@@ -399,6 +568,12 @@ def _mostrar(a: Analisis, acciones: list[Accion], ctx: Contexto) -> None:
     if not acciones:
         print("    Nada que hacer.")
         return
+    from .espacio import estimar, legible
+    e = estimar(s, acciones, config, estado)
+    if e.descargas or e.reutilizados:
+        extra = f" + {e.reutilizados} sueltos que pasan a tomo" if e.reutilizados else ""
+        print(f"    espacio: {e.descargas} caps. a descargar{extra} ≈ {legible(e.bytes)}"
+              f" ({legible(e.media)}/cap., {'media de tus archivos' if e.medida else 'media de referencia'})")
     print(f"    PLAN ({len(acciones)}):")
     for accion in acciones[:25]:
         print(f"      - {accion.describir()}")

@@ -66,6 +66,16 @@ class TestEjecutor(unittest.TestCase):
         self.assertEqual(ajeno.read_bytes(), b"mio")
         self.assertEqual(list(estado.capitulos("ichi-the-witch")), ["2"])     # el 2 sí se hizo
 
+    def test_progreso(self):
+        from mangaser.ejecutor import progreso
+        self.assertEqual(progreso(0, 10, 0), "")
+        self.assertEqual(progreso(1, 1, 5), "")
+        self.assertEqual(progreso(5, 10, 300), "  · 5/10 caps. · quedan ~5 min")
+        self.assertEqual(progreso(10, 143, 600), "  · 10/143 caps. · quedan ~2.2 h")
+        self.assertEqual(progreso(10, 10, 600), "  · 10/10 caps.")
+        r, _ = self.correr(FuenteFalsa([v(1), v(2), v(3)]), seguir="todo")
+        self.assertIn("3/3 caps.", self.mensajes[-1])
+
     def test_limite_de_descargas(self):
         r, _ = self.correr(FuenteFalsa([v(n) for n in range(1, 8)]), max_descargas=3, seguir="todo")
         self.assertEqual((len(r.hechas), r.pendientes), (3, 4))

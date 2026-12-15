@@ -20,6 +20,7 @@ from .seguimiento import SeguimientoError, interpretar
 RUTA_POR_DEFECTO = Path("~/.config/mangaser/series.toml").expanduser()
 DATOS_POR_DEFECTO = "~/.local/share/mangaser"
 PAPELERA_POR_DEFECTO = "~/papelera-homelab/mangaser"
+COPIAS_POR_DEFECTO = "~/copias/mangaser"
 
 
 class ConfigError(Exception):
@@ -46,16 +47,23 @@ def cargar(ruta: Path | None = None) -> Config:
 
 
 def desde_dict(datos: dict[str, Any]) -> Config:
-    _solo_claves(datos, {"general", "perfiles", "serie"}, "el archivo")
+    _solo_claves(datos, {"general", "perfiles", "serie", "komga"}, "el archivo")
 
     general = datos.get("general", {})
     _solo_claves(general, {"biblioteca", "datos", "max_descargas", "papelera",
-                           "espacio_minimo_gb", "papelera_dias"}, "[general]")
+                           "espacio_minimo_gb", "papelera_dias", "copias"}, "[general]")
     biblioteca = Path(_texto(general, "biblioteca", "[general]", obligatorio=True)).expanduser()
     if not biblioteca.is_absolute():
         raise ConfigError('[general]: "biblioteca" debe ser una ruta absoluta (/mnt/media/...)')
     datos_dir = Path(_texto(general, "datos", "[general]") or DATOS_POR_DEFECTO).expanduser()
     papelera = Path(_texto(general, "papelera", "[general]") or PAPELERA_POR_DEFECTO).expanduser()
+    copias = Path(_texto(general, "copias", "[general]") or COPIAS_POR_DEFECTO).expanduser()
+    komga = datos.get("komga", {})
+    _solo_claves(komga, {"url", "biblioteca_id"}, "[komga]")
+    komga_url = _texto(komga, "url", "[komga]")
+    komga_biblioteca = _texto(komga, "biblioteca_id", "[komga]")
+    if bool(komga_url) != bool(komga_biblioteca):
+        raise ConfigError('[komga]: hacen falta "url" y "biblioteca_id" (o ninguno de los dos)')
     max_descargas = general.get("max_descargas", 20)
     if not isinstance(max_descargas, int) or isinstance(max_descargas, bool) or max_descargas < 1:
         raise ConfigError('[general]: "max_descargas" debe ser un número entero ≥ 1')
@@ -86,6 +94,9 @@ def desde_dict(datos: dict[str, Any]) -> Config:
         papelera=papelera,
         max_descargas=max_descargas,
         espacio_minimo_gb=float(espacio_minimo),
+        copias=copias,
+        komga_url=komga_url,
+        komga_biblioteca=komga_biblioteca,
         papelera_dias=papelera_dias,
         perfiles=perfiles,
         series=series,
