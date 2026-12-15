@@ -209,7 +209,8 @@ El ejemplo completo y comentado está en `ejemplos/series.toml`.
    capitulos_por_tomo = 9            # todos los tomos publicados (según MangaUpdates), de 9 en 9
    ```
 
-   - Los extras (9.5) van en el tomo de su capítulo entero.
+   - Los extras (9.5) van en el tomo de su capítulo entero y son **opcionales**: si un extra no existe en el idioma del tomo (en Fairy Tail, el 85.5 solo está en francés), se omite. Los capítulos enteros sí son obligatorios.
+   - Fuentes útiles para el reparto: la wiki de Fandom de la serie y Wikipedia. Conviene cruzarlas: en Fairy Tail 100YQ, Fandom repetía el cap. 207 en los tomos 23 y 24, y Wikipedia aclaraba que el 23 acaba en el 206.
    - Un tomo solo se monta si **todos** los capítulos enteros de su tramo existen en la fuente; si no, se queda en sueltos con un aviso.
    - Lo que pase de tus tramos sigue suelto.
    - Tus tomos se dan por confirmados: los has comprobado tú.

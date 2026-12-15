@@ -105,10 +105,13 @@ def elegir_versiones(capitulos: list[float], analisis: Analisis, serie: Serie
         for cap in capitulos:
             candidatas = [v for v in analisis.versiones.get(cap, []) if v.idioma == idioma]
             if not candidatas:
-                break
+                if float(cap).is_integer():
+                    break            # un capítulo de verdad que falta: este idioma no vale
+                continue             # un extra (x.5) que no existe en este idioma: se omite
             elegidas.append(max(candidatas, key=lambda v: puntuacion(v, serie.perfil)))
         else:
-            return idioma, elegidas
+            if elegidas:
+                return idioma, elegidas
     return None
 
 

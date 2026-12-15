@@ -88,6 +88,27 @@ class TestReparto(unittest.TestCase):
         sueltos = [a.version.numero for a in acciones if isinstance(a, DescargarCapitulo)]
         self.assertEqual(sueltos, [28, 29])                                # después del tomo 3
 
+    def test_extra_solo_en_frances_no_bloquea_el_tomo(self):
+        versiones = [v(n) for n in range(82, 91)] + [v(85.5, "fr"), v(86.5)]
+        ctx = Contexto()
+        _, acciones = plan(versiones, ctx, seguir="todo", reparto="10=82-90")
+        tomo = next(a for a in acciones if isinstance(a, ConstruirTomo))
+        self.assertEqual([x.numero for x in tomo.versiones], [*range(82, 86), *range(86, 87), 86.5, *range(87, 91)])
+        self.assertNotIn(85.5, [x.numero for x in tomo.versiones])
+
+    def test_fairy_tail_reparto_real(self):
+        tramos = ", ".join(f"{9*n-8}-{9*n}" for n in range(1, 23)) + ", 199-206, 207-215, 216-224"
+        versiones = [v(n) for n in range(1, 227)] + [v(9.5), v(85.5, "fr")]
+        ctx = Contexto(publicacion=Publicacion(24, False))     # MangaUpdates aún no cuenta el 25
+        _, acciones = plan(versiones, ctx, seguir="todo", reparto=tramos)
+        tomos = {a.tomo: [x.numero for x in a.versiones] for a in acciones if isinstance(a, ConstruirTomo)}
+        self.assertEqual(sorted(tomos), list(range(1, 26)))          # tu reparto manda: también el 25
+        self.assertEqual(tomos[23][-1], 206)
+        self.assertEqual((tomos[24][0], tomos[24][-1]), (207, 215))
+        self.assertIn(9.5, tomos[1])
+        sueltos = [a.version.numero for a in acciones if isinstance(a, DescargarCapitulo)]
+        self.assertEqual(sueltos, [225, 226])
+
     def test_capitulos_por_tomo_sin_mangaupdates_avisa(self):
         ctx = Contexto()
         _, acciones = plan([v(n) for n in range(1, 20)], ctx, seguir="todo", capitulos_por_tomo=9)
