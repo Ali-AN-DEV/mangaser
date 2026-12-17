@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 VERSION_FORMATO = 1
+DIAS_RECHAZO = 7          # una versión rota se vuelve a probar pasada una semana
 
 
 class Estado:
@@ -73,6 +75,26 @@ class Estado:
     def linea_base(self, clave: str) -> float | None:
         return self.serie(clave).get("linea_base")
 
+    def rechazadas(self, clave: str, ahora: datetime | None = None) -> set[str]:
+        """id_fuente de versiones descartadas por su contenido (rotas, tomos disfrazados).
+
+        Las rotas se vuelven a probar pasados DIAS_RECHAZO días (la fuente a veces las
+        arregla); las que son un tomo entero, nunca."""
+        ahora = ahora or datetime.now()
+        vigentes = set()
+        for id_fuente, ficha in self.serie(clave).get("rechazadas", {}).items():
+            hasta = ficha.get("hasta")
+            if hasta is None or datetime.fromisoformat(hasta) > ahora:
+                vigentes.add(id_fuente)
+        return vigentes
+
+    def bloqueo(self, fuente: str, ahora: datetime | None = None) -> datetime | None:
+        """Hasta cuándo no se debe tocar la fuente (porque nos bloqueó), o None."""
+        hasta = self.datos.get("fuentes", {}).get(fuente, {}).get("bloqueada_hasta")
+        if hasta and datetime.fromisoformat(hasta) > (ahora or datetime.now()):
+            return datetime.fromisoformat(hasta)
+        return None
+
     # -- escritura -----------------------------------------------------------
 
     def _serie_editable(self, clave: str) -> dict[str, Any]:
@@ -86,6 +108,21 @@ class Estado:
 
     def registrar_tomo(self, clave: str, tomo: int, ficha: dict[str, Any]) -> None:
         self._serie_editable(clave).setdefault("tomos", {})[str(tomo)] = ficha
+
+    def olvidar_capitulo(self, clave: str, texto_numero: str) -> None:
+        self._serie_editable(clave).get("capitulos", {}).pop(texto_numero, None)
+
+    def rechazar(self, clave: str, id_fuente: str, numero: str, motivo: str,
+                 permanente: bool = False, dias: float = DIAS_RECHAZO) -> None:
+        hasta = None if permanente else (datetime.now() + timedelta(days=dias)).isoformat(timespec="seconds")
+        self._serie_editable(clave).setdefault("rechazadas", {})[str(id_fuente)] = {
+            "capitulo": numero, "motivo": motivo, "hasta": hasta,
+            "fecha": datetime.now().isoformat(timespec="seconds")}
+
+    def fijar_bloqueo(self, fuente: str, horas: float) -> datetime:
+        hasta = datetime.now() + timedelta(hours=horas)
+        self.datos.setdefault("fuentes", {})[fuente] = {"bloqueada_hasta": hasta.isoformat(timespec="seconds")}
+        return hasta
 
     def guardar(self) -> None:
         self.ruta.parent.mkdir(parents=True, exist_ok=True)

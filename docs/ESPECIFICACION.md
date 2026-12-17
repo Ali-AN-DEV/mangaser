@@ -101,6 +101,12 @@ Cada serie se describe con cuatro ejes independientes. Todos tienen valores por 
 
 Perfiles con nombre en `[perfiles.<nombre>]`. Cada serie elige uno (por defecto, `"normal"`).
 
+**Idioma de la serie** (regla acordada el 17-dic-2026). Las variantes cuentan como un mismo idioma: `es` y `es-la` son «español».
+- Si **al menos el 80 %** (`cobertura_minima`) de los capítulos que interesan existe en español, la serie va en **español**: cada capítulo en español si existe (es antes que es-la; oficial antes que no oficial). Lo que falte (normalmente lo último) se baja en inglés para rellenar y **se cambia solo** cuando sale en español; el inglés va a la papelera.
+- Si no llega, **todo en inglés** (con el mismo relleno si faltara algún capítulo).
+- **Tomos:** cada tomo va entero en **un solo idioma**, nunca mezclado: el de la serie si tiene el tomo completo; si no, el siguiente del perfil que lo tenga completo. En una serie en español, un tomo que solo está completo en inglés sale en inglés. Lo que ya está dentro de un tomo no se cambia (mejorar tomos: fase 5).
+- Ejemplos reales: REAL (99 % en es-la) va en español; Fairy Tail 100YQ (73 %), Ichi y ORV van en inglés.
+
 ### 4. `tipo`: qué es
 
 | Valor | Efecto |
@@ -184,11 +190,20 @@ El ejemplo completo y comentado está en `ejemplos/series.toml`.
 
 ### Cada hora
 
-1. Se comprueba en unos segundos si la fuente responde. Si no responde (bloqueo de LaLiga, caída), se reintenta a la hora siguiente sin considerarlo un error.
-2. Se listan todas las versiones de los capítulos que interesan según `seguir`.
-3. **Capítulo nuevo:** se descarga la mejor versión disponible en ese momento y queda **suelto** en la biblioteca.
-4. **Mejoras** (si el perfil lo permite): un capítulo suelto se sustituye en cuanto aparece una versión mejor. Un tomo se sustituye solo si aparece un idioma mejor con **todos** sus capítulos. Los tomos adoptados y protegidos no se tocan.
-5. Komga escanea la biblioteca. Se envía un **resumen** a Discord si hubo novedades y, siempre, el latido a Kuma.
+1. Si la fuente nos bloqueó hace menos de 12 h, **no se la toca** (ni una petición). Si no, una sola petición comprueba que responde: si no responde (LaLiga, caída) se reintenta a la hora siguiente; si lo que responde es un **bloqueo** (403/429 o la página de Cloudflare), se apunta, se avisa una vez y no se vuelve a tocar en 12 h.
+2. Se listan las versiones de cada serie. Esa lista se guarda **3 horas** (listar una serie larga son decenas de peticiones), y las peticiones a la API van separadas al menos 2 s.
+3. **Capítulo nuevo:** se descarga la mejor versión disponible (ver «Idioma de la serie») y queda **suelto** en la biblioteca.
+4. **Cada descarga se comprueba.** Una versión con menos de 3 páginas está rota; un «capítulo» con título «Volume N» o con muchas más páginas que los demás (≥ 5 veces la mediana, mínimo 100; sin mediana, más de 150) es un **tomo entero subido como capítulo** (pasó con el «capítulo 0» de Ichi y de NANA). Se descarta, se prueba la siguiente versión y se apunta para no volver a bajarla: las rotas se reintentan pasada una semana; los tomos disfrazados, nunca.
+5. **Mejoras:** un capítulo suelto de relleno (en otro idioma) se cambia cuando sale en el idioma de la serie.
+6. Komga escanea la biblioteca. Se envía un **resumen** corto a Discord si hubo novedades y el latido a Kuma.
+
+### Ritmo (lección del 15-dic-2026)
+
+La primera importación bajó unos 650 capítulos en 25 minutos sin pausas, y MangaFire (Cloudflare) bloqueó la IP de casa durante más de un día. Encima, dos fallos lo empeoraron: la comprobación de la fuente daba por buena una respuesta 403, y los errores de gallery-dl no se reconocían como bloqueo, así que se intentaron 389 descargas más estando bloqueados. Desde entonces:
+- **Pausa de 30–60 s** (aleatoria) entre dos capítulos, se lance como se lance: ~60 capítulos/hora como mucho. Dentro de cada capítulo, gallery-dl espera 0,4–1 s entre imagen e imagen. No es configurable al alza.
+- **Un bloqueo para todo en el acto.** Tras un error de gallery-dl se comprueba con una petición si es un bloqueo; si lo es, no se intenta nada más.
+- **3 fallos seguidos** paran la ejecución: algo va mal con la fuente.
+- **Enfriamiento de 12 h** tras un bloqueo, con un único aviso (Discord + Kuma en rojo).
 
 ### Una vez al día: tomos publicados
 
@@ -226,19 +241,20 @@ El ejemplo completo y comentado está en `ejemplos/series.toml`.
 
 - **Secretos** en `~/.config/mangaser/.env` (permisos 600; si son más abiertos, mangaser avisa): `KOMGA_API_KEY`, `DISCORD_WEBHOOK` y `KUMA_PUSH`. Cada uno es opcional. Plantilla: `ejemplos/env.ejemplo`.
 - **Komga** (`[komga]` en `series.toml`, con `url` y `biblioteca_id`): si una ejecución añade o cambia algo, se pide un escaneo de la biblioteca (`POST /api/v1/libraries/{id}/scan` con la cabecera `X-API-Key`).
-- **Discord:** un **resumen** por ejecución, solo si hay novedades, fallos o falta de espacio.
+- **Discord:** un **resumen** por ejecución, solo si hay novedades, fallos o falta de espacio. Corto (8 líneas por serie y 5 fallos como mucho, el resto como «… y N más») y sin vistas previas de enlaces.
 - **Uptime Kuma** (monitor Push con intervalo de 24 h):
 
 | Situación | Latido |
 |---|---|
 | Ejecución correcta, con o sin novedades | `up` |
-| Fuente caída o bloqueada (LaLiga) | ninguno: si dura 24 h, Kuma avisa |
+| Fuente caída (LaLiga, caída de la web) | ninguno: si dura 24 h, Kuma avisa |
+| La fuente **nos bloquea** | `down` una vez (con aviso en Discord); se reintenta a las 12 h |
 | Sin espacio, o la biblioteca no existe (¿disco sin montar?) | `down`: Kuma avisa en el momento |
 
 - **`mangaser probar`**: comprueba las tres integraciones y envía un mensaje de prueba.
 - **`run --silencioso`**: ejecución manual sin avisos.
 - **Copia al adoptar:** cuando `add` adopta una carpeta tuya con contenido, la copia antes a `~/copias/mangaser/<carpeta>-<fecha>`, salvo que dejara el disco por debajo del mínimo.
-- **Dos ritmos:** el **timer** va de `max_descargas` en `max_descargas` (20 por defecto): discreto con la fuente y suave con el portátil, de sobra para lo nuevo de cada semana. Las **importaciones** (`mangaser importar`) van sin límite, con progreso y tiempo restante. Si el timer llega mientras hay una importación en marcha, ve el cerrojo y sale sin hacer nada (código 5, que systemd no cuenta como fallo).
+- **Timer e importaciones:** el **timer** baja como mucho `max_descargas` capítulos por hora (20 por defecto), de sobra para lo nuevo de cada semana. **`mangaser importar`** no tiene tope de capítulos, pero va al **mismo ritmo** (pausas de 30–60 s): una serie de 200 capítulos tarda unas 3 horas; se deja en tmux. Si el timer llega mientras hay una importación en marcha, ve el cerrojo y sale sin hacer nada (código 5, que systemd no cuenta como fallo).
 - **Timer de systemd** (`systemd/mangaser.{service,timer}`):
   - se ejecuta cada hora, con hasta 10 min de margen aleatorio, y al arrancar si se perdió alguna ejecución;
   - con prioridad baja de CPU y de disco, para no molestar a Jellyfin ni a Immich;
@@ -273,8 +289,12 @@ mangaser portada X.cbz --pagina N | --imagen FOTO | --mangadex ID --tomo N
                                 # poner o cambiar la portada de cualquier CBZ (sustituye a cbz-cover)
 mangaser tomo <serie> <N> ...   # cierre manual de un tomo (pendiente)
 mangaser importar <URL> [URL...] [--si]
-                                # alta + plan con espacio + descarga SIN límite por hora, con progreso
-                                # y tiempo restante: para series completas o primeras importaciones
+                                # alta + plan con espacio + descarga sin tope de capítulos, al ritmo
+                                # prudente de siempre, con progreso y tiempo restante
+mangaser reparar [--si]         # arregla lo ya descargado sin conectarse: títulos sin número,
+                                # versiones rotas (a la papelera, se baja otra) y tomos disfrazados
+                                # de capítulo (al tomo que corresponda, o a la papelera si ya lo tienes)
+mangaser                        # sin nada: guía corta de uso
 mangaser remove <serie> [--si]  # deja de seguirla: quita su bloque de series.toml (con .bak); no borra archivos
 ```
 
@@ -290,8 +310,10 @@ mangaser remove <serie> [--si]  # deja de seguirla: quita su bloque de series.to
 | Riesgo | Mitigación |
 |---|---|
 | La fuente cambia, cierra o la bloquea LaLiga | Fuente intercambiable, reintento cada hora y aviso de Kuma solo tras 24 horas sin una ejecución correcta |
+| **La fuente nos bloquea por ir rápido** (pasó el 15-dic-2026) | Ritmo fijo con pausas, parada al primer bloqueo, enfriamiento de 12 h, lista de capítulos guardada 3 h (ver «Ritmo») |
+| La fuente sube algo que no es un capítulo (tomo entero, versión rota) | Comprobación de cada descarga y `mangaser reparar` para lo antiguo |
 | Komga, al detectar que el archivo cambió, podría reiniciar el progreso de ese libro | Se comprueba en la fase 3 con la biblioteca de pruebas |
-| Komf podría intentar poner portadas de tomo a los capítulos sueltos | Se comprueba en la fase 6 |
+| Komf podría intentar poner portadas de tomo a los capítulos sueltos | Se comprueba al activar sus portadas por tomo (ver la guía) |
 | Construir un tomo con un reparto erróneo | Doble condición (MangaUpdates más el tomo N+1 en MangaDex). Un capítulo en dos tomos solo se corrige en el caso claro de frontera (Tokyo Ghoul, cap. 80); cualquier otro solapamiento (NANA) deja esos tomos sin montar y avisa. Mientras tanto, los capítulos siguen sueltos y legibles |
 | Perder tomos curados a mano | Copia de seguridad al adoptar la carpeta, más `proteger_adoptados = true` |
 | Secretos en un repositorio público | `.env` y configuración fuera del repositorio, más `.gitignore` |
@@ -307,6 +329,7 @@ Cada fase deja algo que ya funciona.
 | 2 ✅ | Núcleo de solo lectura: configuración, estado, perfil, fuente MangaFire, `list`, `check` | No |
 | 3 ✅ | Configuración 0.4 (`url`, `seguir`, `organizar`, `perfiles`, `tipo`), arquitectura planificar → ejecutar, descarga de capítulos sueltos con ComicInfo, `check`, `run` y **`add`** (alta automática). Pruebas con Ichi the Witch en `/mnt/media/MangaPruebas` (`ejemplos/pruebas.toml`) | Solo en la carpeta de pruebas |
 | 4 ✅ | Tomos: MangaUpdates, construcción de tomos a partir de capítulos (con portada de MangaDex dentro del archivo), `solo_tomos` y `mangaser portada`. Pruebas: Jaadugar desde cero y Tokyo Ghoul | Solo en la carpeta de pruebas |
-| 5 | Mejoras (sustituir por versiones mejores) | Solo en la carpeta de pruebas |
+| 5 (en parte) ✅ | Capítulos sueltos de relleno que se cambian al salir en el idioma de la serie. Pendiente: mejorar tomos enteros | Sí |
+| 6b ✅ | Revisión tras la primera importación: ritmo, bloqueos, comprobación de descargas, regla de idioma del 80 %, `reparar`, búsqueda en MangaDex, guía de uso | Sí |
 | 6 ✅ | Paso a la biblioteca real: copia de seguridad al adoptar, escaneo de Komga, resumen en Discord, latido de Kuma, `probar` y timer de systemd | Sí |
 | — | `tipo = "manhwa"`, novelas, proyecto B (interfaz en el PC) | Más adelante |

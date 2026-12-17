@@ -42,9 +42,10 @@ class Perfil:
     idiomas: tuple[str, ...] = ("es", "es-la", "en")
     oficial_primero: bool = True
     mejorar: bool = True
-    # Un idioma por serie: el primero del perfil que tenga al menos esta fracción de
-    # los capítulos que te interesan. Los huecos se rellenan con otro idioma.
-    cobertura_minima: float = 0.98
+    # Idioma de la serie: el primero del perfil (contando "es" y "es-la" como un mismo
+    # idioma) que tenga al menos esta fracción de los capítulos que te interesan. Lo que
+    # falte se rellena con otro idioma y se cambia cuando salga en el de la serie.
+    cobertura_minima: float = 0.80
 
 
 @dataclass(frozen=True)
@@ -140,3 +141,35 @@ def numero_normal(n: float) -> bool:
     Se aceptan enteros y decimales de una cifra (15.5, 46.5, 19.1): los extras habituales.
     """
     return round(n, 1) == n
+
+
+def familia(idioma: str) -> str:
+    """'es-la' -> 'es'; 'pt-br' -> 'pt'; 'en' -> 'en'. Variantes de un mismo idioma."""
+    return idioma.split("-", 1)[0]
+
+
+_ORDINAL = re.compile(r"^(st|nd|rd|th)\b", re.IGNORECASE)
+_TOMO = re.compile(r"^\s*(vol(ume)?\.?|tomo|volumen)\s*(\d+)\b", re.IGNORECASE)
+
+
+def titulo_capitulo(numero: float, nombre: str) -> str:
+    """El título del capítulo, arreglado.
+
+    MangaFire se come el número cuando el título empieza por él ("80th Hunt: Traitor"
+    llega como "th Hunt: Traitor"): se lo devolvemos. Sin título: "Capítulo N".
+    """
+    nombre = (nombre or "").strip()
+    if not nombre:
+        return f"Capítulo {formato_numero(numero)}"
+    if _ORDINAL.match(nombre) and float(numero).is_integer():
+        return f"{formato_numero(numero)}{nombre}"
+    return nombre
+
+
+def tomo_en_titulo(nombre: str) -> int | None:
+    """'Volume 1' / 'Vol. 3' / 'Tomo 2' -> nº de tomo; si no, None.
+
+    La fuente a veces sube un tomo entero como si fuera un capítulo (visto en Ichi y NANA,
+    como "capítulo 0" con 180 páginas y título "Volume 1")."""
+    m = _TOMO.match(nombre or "")
+    return int(m.group(3)) if m else None

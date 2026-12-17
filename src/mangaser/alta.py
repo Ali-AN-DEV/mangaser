@@ -18,6 +18,8 @@ Las funciones de red se inyectan para poder probarlo sin conexión.
 
 from __future__ import annotations
 
+import re
+
 import json
 import os
 from collections.abc import Callable
@@ -42,6 +44,38 @@ class Propuesta:
     contenido: Contenido
     ajustes: dict = field(default_factory=dict)       # lo que se escribirá en el TOML
     notas: list[str] = field(default_factory=list)    # explicaciones para mostrar
+
+
+DERIVADAS = re.compile(r"\b(book version|novel|doujinshi|anthology|colou?red|fan ?colou?r|oneshot|spin-?off)\b",
+                       re.IGNORECASE)
+
+
+def coincide(ficha: FichaMangaDex, *titulos: str) -> bool:
+    buscados = {slug(t) for t in titulos if t}
+    return bool(buscados & {slug(t) for t in (ficha.titulo, *ficha.otros_titulos)})
+
+
+def elegir_ficha(candidatas: list[FichaMangaDex], titulo: str, titulo_url: str = "") -> FichaMangaDex | None:
+    """La ficha de MangaDex que de verdad es la serie.
+
+    Visto con ORV: la ficha buena tiene como título el coreano ("Jeonjijeok Dokja Sijeom")
+    y el inglés solo entre los alternativos, mientras que la "(Book Version)" lo tiene
+    como principal. Por eso se puntúa así, por orden:
+      1. no es una obra derivada (Book Version, novela, doujinshi, coloreada...);
+      2. coincide exactamente algún título (principal O alternativo) con el de la URL
+         (el más completo) o con el de la fuente;
+      3. tiene enlaces a MangaUpdates/AniList (las fichas principales los tienen);
+      4. el orden de relevancia de MangaDex.
+    """
+    def puntos(par):
+        orden, c = par
+        return (not DERIVADAS.search(c.titulo),
+                coincide(c, titulo_url), coincide(c, titulo),
+                bool(c.mangaupdates) + bool(c.anilist),
+                -orden)
+    if not candidatas:
+        return None
+    return max(enumerate(candidatas), key=puntos)[1]
 
 
 def proponer(
@@ -69,19 +103,12 @@ def proponer(
     if mangadex_id and ficha_mangadex:
         md = ficha_mangadex(mangadex_id)
     else:
-        buscados = {slug(titulo)} | ({slug(titulo_url)} if titulo_url else set())
-
-        def exactas_de(lista):
-            return [c for c in lista if buscados & {slug(t) for t in (c.titulo, *c.otros_titulos)}]
-
         candidatas = buscar_mangadex(titulo)
-        exactas = exactas_de(candidatas)
-        if not exactas and titulo_url:
-            otras = buscar_mangadex(titulo_url.replace("-", " "))
-            exactas = exactas_de(otras)
-            candidatas = candidatas or otras
-        md = (exactas or candidatas or [None])[0]
-        if md and not exactas:
+        if titulo_url:
+            vistas = {c.id for c in candidatas}
+            candidatas += [c for c in buscar_mangadex(titulo_url.replace("-", " ")) if c.id not in vistas]
+        md = elegir_ficha(candidatas, titulo, titulo_url)
+        if md and not coincide(md, titulo, titulo_url):
             notas.append(f"MangaDex: no hay coincidencia exacta; uso la más parecida («{md.titulo}»). "
                          "Si no es esa, repite con --mangadex ID.")
     if md is None:

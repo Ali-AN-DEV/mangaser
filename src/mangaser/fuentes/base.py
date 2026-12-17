@@ -17,8 +17,22 @@ class FuenteNoDisponible(Exception):
     """La fuente no responde (caída, bloqueo de LaLiga...). Se reintenta más tarde."""
 
 
+class FuenteBloqueada(FuenteNoDisponible):
+    """La fuente nos ha bloqueado (403/429, página de bloqueo de Cloudflare).
+
+    Insistir solo alarga el bloqueo: se para todo y no se vuelve a tocar en horas."""
+
+
+class CapituloNoDescargable(Exception):
+    """La fuente funciona, pero ESTE capítulo no se puede bajar (roto en la web).
+
+    No es culpa de la fuente: no cuenta para "fallos seguidos"; se aparta un día y se
+    prueba otra versión."""
+
+
 class Fuente(ABC):
     nombre: str = "base"
+    bloqueada: bool = False     # lo pone disponible() si lo que ve es un bloqueo
 
     @abstractmethod
     def disponible(self) -> bool:

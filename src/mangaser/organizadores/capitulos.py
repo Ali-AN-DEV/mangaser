@@ -21,7 +21,11 @@ def planificar(serie: Serie, analisis: Analisis, contexto: Contexto | None = Non
     for falta in analisis.faltan:            # ya vienen ordenados por número
         if falta.numero in excluir:
             continue
-        acciones.append(
-            DescargarCapitulo(serie, falta.elegida, nombre_capitulo(serie, falta.numero))
-        )
+        acciones.append(DescargarCapitulo(serie, falta.elegida, nombre_capitulo(serie, falta.numero),
+                                          alternativas=tuple(falta.alternativas)))
+    for mejora in analisis.mejoras:          # sueltos de relleno que ya salen en el idioma de la serie
+        if mejora.numero in excluir:
+            continue
+        acciones.append(DescargarCapitulo(serie, mejora.mejor, nombre_capitulo(serie, mejora.numero),
+                                          reemplaza=mejora.actual))
     return acciones

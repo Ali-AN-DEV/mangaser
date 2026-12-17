@@ -88,7 +88,7 @@ class TestEjecutor(unittest.TestCase):
     def test_fuente_que_se_cae_a_mitad(self):
         r, estado = self.correr(FuenteFalsa([v(1), v(2), v(3), v(4)], caida_en=2), seguir="todo")
         self.assertTrue(r.fuente_caida)
-        self.assertEqual(r.pendientes, 2)
+        self.assertEqual(r.pendientes, 3)            # el 2 no se hizo: se reintentará
         self.assertEqual(list(estado.capitulos("ichi-the-witch")), ["1"])
 
     def test_nuevos_primera_vez_solo_recuerda(self):

@@ -110,7 +110,7 @@ def _perfil(nombre: str, datos: Any) -> Perfil:
     _solo_claves(datos, {"idiomas", "oficial_primero", "mejorar", "cobertura_minima"}, donde)
     cobertura = datos.get("cobertura_minima", Perfil.cobertura_minima)
     if not isinstance(cobertura, (int, float)) or isinstance(cobertura, bool) or not 0 < cobertura <= 1:
-        raise ConfigError(f'{donde}: "cobertura_minima" debe estar entre 0 y 1 (p. ej. 0.98)')
+        raise ConfigError(f'{donde}: "cobertura_minima" debe estar entre 0 y 1 (p. ej. 0.8)')
     idiomas = datos.get("idiomas", list(Perfil.idiomas))
     if not isinstance(idiomas, list) or not idiomas or not all(
         isinstance(i, str) and i for i in idiomas

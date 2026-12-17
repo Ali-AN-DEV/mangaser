@@ -26,12 +26,24 @@ class FijarLineaBase:
 
 @dataclass(frozen=True)
 class DescargarCapitulo:
+    """Descargar un capítulo suelto. Si la versión elegida resulta estar rota (o ser un
+    tomo entero disfrazado), se prueban las `alternativas` en orden.
+
+    Con `reemplaza` (la versión que hay ahora), es una MEJORA: el capítulo ya está
+    suelto en otro idioma y se cambia por este; el archivo viejo va a la papelera."""
+
     serie: Serie
     version: Version
     relativo: str              # ruta dentro de la biblioteca: "<carpeta>/<archivo>.cbz"
+    alternativas: tuple[Version, ...] = ()
+    reemplaza: Version | None = None
 
     def describir(self) -> str:
-        return f"descargar cap. {formato_numero(self.version.numero)} ({describir(self.version)}) → {self.relativo}"
+        n = formato_numero(self.version.numero)
+        if self.reemplaza:
+            return (f"cambiar cap. {n} ({describir(self.reemplaza)} → {describir(self.version)})"
+                    f" → {self.relativo}")
+        return f"descargar cap. {n} ({describir(self.version)}) → {self.relativo}"
 
 
 @dataclass(frozen=True)

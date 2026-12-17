@@ -20,8 +20,8 @@ biblioteca_id = "0SDTTA2HQKW41"     # el ID de tu biblioteca de manga en Komga
 [perfiles.normal]
 idiomas = ["es", "es-la", "en"]   # orden de preferencia: es (España) > es-la > en
 oficial_primero = true            # en el mismo idioma, la oficial
-mejorar = true                    # sustituir por versiones mejores (fase 5)
-cobertura_minima = 0.98           # un idioma por serie: el primero con ≥ 98 % de los capítulos
+mejorar = true                    # el relleno en inglés se cambia cuando sale en español
+cobertura_minima = 0.80           # español si ≥ 80 % existe en español (es + es-la); si no, inglés
 
 [perfiles.solo_ingles]
 idiomas = ["en"]

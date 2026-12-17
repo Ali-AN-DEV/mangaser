@@ -8,12 +8,24 @@ Reglas de seguridad:
   - Nunca escribe fuera de la biblioteca.
   - Nunca sobrescribe un archivo que no figure en su estado.
   - Escribe primero como .tmp y luego renombra (atómico en el mismo disco).
+
+Reglas de prudencia con la fuente (aprendidas con el bloqueo de MangaFire):
+  - Entre dos descargas hay SIEMPRE una pausa aleatoria (PAUSA): ~60-70 caps./hora
+    como mucho, se lance como se lance (timer o `importar`). No es configurable al alza.
+  - Si la fuente nos bloquea (403/429), se para en el acto: ni un intento más.
+  - Tras FALLOS_SEGUIDOS fallos seguidos, se para también: algo va mal con la fuente.
+
+Cada descarga se comprueba (validar): una versión rota (1 página) o un tomo entero
+subido como capítulo se descarta, se prueba otra versión y se recuerda para no volver
+a bajarla.
 """
 
 from __future__ import annotations
 
 import os
+import random
 import shutil
+import statistics
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -25,12 +37,69 @@ from .analisis import describir
 from .cbz import Portada, extension_de, montar_tomo
 from .comicinfo import Metadatos, escribir_con_comicinfo
 from .estado import Estado
-from .fuentes import Fuente, FuenteNoDisponible
-from .modelos import Config, Serie, formato_numero
+from .fuentes import CapituloNoDescargable, Fuente, FuenteBloqueada, FuenteNoDisponible
+from .modelos import Config, Serie, Version, formato_numero, titulo_capitulo, tomo_en_titulo
+
+PAUSA = (30.0, 60.0)          # segundos entre una descarga y la siguiente (aleatorio)
+FALLOS_SEGUIDOS = 3           # tantos fallos seguidos = la fuente tiene problemas: parar
+MIN_PAGINAS = 3               # menos que esto es una versión rota
+MAX_PAGINAS = {"manga": 150, "manhwa": 400}   # más que esto, "capítulo" sospechoso de ser un tomo
 
 
 class ErrorSeguridad(Exception):
     """Algo que mangaser se niega a hacer para no estropear nada."""
+
+
+class ErrorContenido(Exception):
+    """La descarga no es un capítulo válido (rota, o un tomo entero disfrazado)."""
+
+    def __init__(self, version: Version, motivo: str, permanente: bool = False):
+        super().__init__(f"cap. {formato_numero(version.numero)} ({describir(version)}): {motivo}")
+        self.version = version
+        self.motivo = motivo
+        self.permanente = permanente      # un tomo disfrazado no se arregla solo; una rota, quizá
+
+
+class Ritmo:
+    """Pausa entre descargas. `dormir` se puede sustituir en las pruebas."""
+
+    def __init__(self, pausa: tuple[float, float] | None = None, dormir: Callable[[float], None] = time.sleep):
+        self.pausa = pausa if pausa is not None else PAUSA
+        self.dormir = dormir
+        self._ultima: float | None = None
+
+    def esperar(self) -> None:
+        if self._ultima is not None and self.pausa[1] > 0:
+            restante = random.uniform(*self.pausa) - (time.monotonic() - self._ultima)
+            if restante > 0:
+                self.dormir(restante)
+        self._ultima = time.monotonic()
+
+    @property
+    def media(self) -> float:
+        return sum(self.pausa) / 2
+
+
+def problema_contenido(paginas: int, titulo: str, tipo: str, mediana: float | None) -> tuple[str, bool] | None:
+    """¿Esto NO es un capítulo válido? Devuelve (motivo, permanente) o None si está bien."""
+    tomo = tomo_en_titulo(titulo)
+    if tomo is not None:
+        return f"es el tomo {tomo} entero subido como capítulo", True
+    if paginas < MIN_PAGINAS:
+        return f"versión rota: {paginas} página(s)", False
+    limite = MAX_PAGINAS.get(tipo, 150)
+    if mediana and tipo == "manga":
+        limite = min(limite, max(5 * mediana, 100))
+    if paginas > limite:
+        return f"{paginas} páginas: parece un tomo entero, no un capítulo", True
+    return None
+
+
+def mediana_paginas(serie: Serie, estado: Estado) -> float | None:
+    """Páginas típicas de un capítulo de la serie (con al menos 5 capítulos sueltos)."""
+    valores = [f["paginas"] for f in estado.capitulos(serie.clave).values()
+               if f.get("tomo") is None and isinstance(f.get("paginas"), int)]
+    return statistics.median(valores) if len(valores) >= 5 else None
 
 
 @dataclass
@@ -40,6 +109,7 @@ class Resultado:
     fallidas: list[str] = field(default_factory=list)
     pendientes: int = 0
     fuente_caida: bool = False
+    bloqueada: str = ""              # nombre de la fuente que nos bloqueó (no tocarla en horas)
     sin_espacio: bool = False
 
 
@@ -79,12 +149,15 @@ def ejecutar(
     informar: Callable[[str], None] | None = None,
     descargar_imagen: Callable[[str], bytes] | None = None,
     hay_espacio: Callable[[], bool] = lambda: True,
+    ritmo: Ritmo | None = None,
 ) -> Resultado:
     """`max_descargas` limita los capítulos descargados por ejecución. Un tomo no se
     parte: si empieza, termina (aunque supere el límite cuando es lo primero)."""
     informar = informar or (lambda texto: print(texto, flush=True))
+    ritmo = ritmo or Ritmo()
     r = Resultado()
     descargas = 0
+    seguidos = 0
     previstas = [descargas_necesarias(a, estado) for a in acciones]
     total = min(sum(previstas), max(max_descargas, next((n for n in previstas if n), 0)))
     inicio = time.monotonic()
@@ -102,17 +175,34 @@ def ejecutar(
             informar("  ✗ queda poco espacio libre en el disco: no se descarga nada más.")
             break
         try:
-            texto = _aplicar(accion, config, estado, fuente_de, descargar_imagen, informar)
+            texto = _aplicar(accion, config, estado, fuente_de, descargar_imagen, informar, ritmo)
+        except FuenteBloqueada as error:
+            r.fuente_caida = True
+            r.bloqueada = fuente_de(accion.serie).nombre
+            informar(f"  ✗ {error}. Paro aquí: insistir solo alargaría el bloqueo.")
+            r.pendientes = _pendientes(acciones[indice:])
+            break
         except FuenteNoDisponible as error:
             r.fuente_caida = True
-            r.fallidas.append(f"{accion.describir()}: {error}")
             informar(f"  ✗ la fuente dejó de responder: {error}. Se seguirá en la próxima ejecución.")
-            r.pendientes = _pendientes(acciones[indice + 1:])
+            r.pendientes = _pendientes(acciones[indice:])
             break
-        except Exception as error:  # una acción fallida no debe parar las demás
+        except ErrorContenido as error:      # versión mala: ya está apuntada; la fuente va bien
+            r.fallidas.append(str(error))
+            informar(f"  ✗ {error} (descartada; se usará otra versión si la hay)")
+            seguidos = 0
+            continue
+        except Exception as error:  # una acción fallida no debe parar las demás...
             r.fallidas.append(f"{accion.describir()}: {error}")
             informar(f"  ✗ {accion.describir()}: {type(error).__name__}: {error}")
+            seguidos += 1
+            if seguidos >= FALLOS_SEGUIDOS:  # ...salvo que fallen varias seguidas
+                r.fuente_caida = True
+                informar(f"  ✗ {seguidos} fallos seguidos: paro por prudencia; se seguirá en la próxima ejecución.")
+                r.pendientes = _pendientes(acciones[indice + 1:])
+                break
             continue
+        seguidos = 0
         descargas += necesarias
         r.hechas.append(texto)
         if not isinstance(accion, FijarLineaBase):
@@ -124,18 +214,19 @@ def ejecutar(
 # --------------------------------------------------------------------------
 
 def _aplicar(accion: Accion, config: Config, estado: Estado, fuente_de,
-             descargar_imagen=None, informar=print) -> str:
+             descargar_imagen=None, informar=print, ritmo: Ritmo | None = None) -> str:
+    ritmo = ritmo or Ritmo()
     if isinstance(accion, FijarLineaBase):
         estado.fijar_linea_base(accion.serie.clave, accion.numero)
         estado.guardar()
         return accion.describir()
     if isinstance(accion, DescargarCapitulo):
-        return _descargar_capitulo(accion, config, estado, fuente_de(accion.serie))
+        return _descargar_capitulo(accion, config, estado, fuente_de(accion.serie), ritmo)
     if isinstance(accion, ConstruirTomo):
         if descargar_imagen is None:
             from .mangadex import descargar_imagen
         return _construir_tomo(accion, config, estado, fuente_de(accion.serie),
-                               descargar_imagen, informar)
+                               descargar_imagen, informar, ritmo)
     raise TypeError(f"Acción desconocida: {accion!r}")
 
 
@@ -148,37 +239,77 @@ def ruta_segura(config: Config, relativo: str) -> Path:
     return destino
 
 
+def bajar_y_validar(serie: Serie, version: Version, destino: Path, fuente: Fuente,
+                    estado: Estado, ritmo: Ritmo) -> int:
+    """Descarga una versión en `destino` (staging) y comprueba que es un capítulo de
+    verdad. Si no lo es, la apunta como rechazada y lanza ErrorContenido."""
+    from .cbz import paginas as paginas_de
+
+    ritmo.esperar()
+    destino.unlink(missing_ok=True)
+    try:
+        fuente.descargar(serie, version, destino)
+    except CapituloNoDescargable as error:
+        # La web va bien pero este capítulo no: se aparta un día (no atasca la cola).
+        destino.unlink(missing_ok=True)
+        estado.rechazar(serie.clave, version.id_fuente, formato_numero(version.numero), str(error), dias=1)
+        estado.guardar()
+        raise ErrorContenido(version, str(error)) from error
+    paginas = len(paginas_de(destino))
+    problema = problema_contenido(paginas, version.titulo, serie.tipo, mediana_paginas(serie, estado))
+    if problema:
+        motivo, permanente = problema
+        destino.unlink(missing_ok=True)
+        estado.rechazar(serie.clave, version.id_fuente, formato_numero(version.numero), motivo, permanente)
+        estado.guardar()
+        raise ErrorContenido(version, motivo, permanente)
+    return paginas
+
+
 def _descargar_capitulo(
-    accion: DescargarCapitulo, config: Config, estado: Estado, fuente: Fuente
+    accion: DescargarCapitulo, config: Config, estado: Estado, fuente: Fuente, ritmo: Ritmo
 ) -> str:
-    serie, version = accion.serie, accion.version
+    serie = accion.serie
     destino = ruta_segura(config, accion.relativo)
-    if destino.exists():
+    ficha_actual = estado.capitulos(serie.clave).get(formato_numero(accion.version.numero))
+    es_mio = bool(ficha_actual and ficha_actual.get("tomo") is None
+                  and ficha_actual.get("archivo") == accion.relativo)
+    if destino.exists() and not (accion.reemplaza and es_mio):
         raise ErrorSeguridad(f"ya existe {destino.name} y no lo creó mangaser: no lo toco")
 
     staging = config.datos / "staging"
     staging.mkdir(parents=True, exist_ok=True)
-    descargado = staging / f"{serie.clave}-{formato_numero(version.numero)}-{version.id_fuente}.cbz"
     temporal = destino.with_name(destino.name + ".tmp")
-    try:
-        descargado.unlink(missing_ok=True)
-        fuente.descargar(serie, version, descargado)
-
-        destino.parent.mkdir(exist_ok=True)       # la carpeta de la serie (no la biblioteca)
-        meta = Metadatos(
-            serie=serie.carpeta,
-            numero=formato_numero(version.numero),
-            titulo=version.titulo or f"Capítulo {formato_numero(version.numero)}",
-            idioma=version.idioma,
-            tipo=serie.tipo,
-            web=serie.url,
-            notas=f"mangaser · {version.fuente} · {describir(version)} · id {version.id_fuente}",
-        )
-        paginas = escribir_con_comicinfo(descargado, temporal, meta)
-        os.replace(temporal, destino)
-    finally:
-        descargado.unlink(missing_ok=True)
-        temporal.unlink(missing_ok=True)
+    candidatas = [accion.version, *accion.alternativas]
+    ultimo_error: ErrorContenido | None = None
+    for version in candidatas:
+        descargado = staging / f"{serie.clave}-{formato_numero(version.numero)}-{version.id_fuente}.cbz"
+        try:
+            try:
+                bajar_y_validar(serie, version, descargado, fuente, estado, ritmo)
+            except ErrorContenido as error:
+                ultimo_error = error
+                continue
+            destino.parent.mkdir(exist_ok=True)       # la carpeta de la serie (no la biblioteca)
+            meta = Metadatos(
+                serie=serie.carpeta,
+                numero=formato_numero(version.numero),
+                titulo=titulo_capitulo(version.numero, version.titulo),
+                idioma=version.idioma,
+                tipo=serie.tipo,
+                web=serie.url,
+                notas=f"mangaser · {version.fuente} · {describir(version)} · id {version.id_fuente}",
+            )
+            paginas = escribir_con_comicinfo(descargado, temporal, meta)
+            if destino.exists():                      # mejora: el viejo, a la papelera (copia)
+                copia_a_papelera(config, destino)
+            os.replace(temporal, destino)
+        finally:
+            descargado.unlink(missing_ok=True)
+            temporal.unlink(missing_ok=True)
+        break
+    else:
+        raise ultimo_error or ErrorContenido(accion.version, "sin versiones válidas")
 
     estado.registrar_capitulo(
         serie.clave,
@@ -194,7 +325,11 @@ def _descargar_capitulo(
         },
     )
     estado.guardar()
-    return f"cap. {formato_numero(version.numero)} ({describir(version)}, {paginas} págs.) → {accion.relativo}"
+    n = formato_numero(version.numero)
+    otra = " (la primera estaba mal)" if version != accion.version else ""
+    if accion.reemplaza:
+        return f"cap. {n} cambiado a {describir(version)}{otra} ({paginas} págs.) → {accion.relativo}"
+    return f"cap. {n} ({describir(version)}{otra}, {paginas} págs.) → {accion.relativo}"
 
 
 # -- Tomos ---------------------------------------------------------------------
@@ -209,19 +344,32 @@ def _reutilizable(serie: Serie, version, estado: Estado) -> str | None:
     return None
 
 
-def a_papelera(config: Config, ruta: Path) -> Path:
-    """Mueve un archivo de la biblioteca a la papelera (nunca se borra)."""
+def _destino_papelera(config: Config, ruta: Path) -> Path:
     relativo = ruta.resolve().relative_to(config.biblioteca.resolve())
     destino = config.papelera / datetime.now().strftime("%Y-%m-%d") / relativo
     destino.parent.mkdir(parents=True, exist_ok=True)
     if destino.exists():
         destino = destino.with_name(f"{destino.stem}-{datetime.now():%H%M%S}{destino.suffix}")
+    return destino
+
+
+def copia_a_papelera(config: Config, ruta: Path) -> Path:
+    """Copia (sin quitarlo) un archivo a la papelera: para sustituirlo luego de golpe."""
+    destino = _destino_papelera(config, ruta)
+    shutil.copy2(ruta, destino)
+    return destino
+
+
+def a_papelera(config: Config, ruta: Path) -> Path:
+    """Mueve un archivo de la biblioteca a la papelera (nunca se borra)."""
+    destino = _destino_papelera(config, ruta)
     shutil.move(ruta, destino)
     return destino
 
 
 def _construir_tomo(accion: ConstruirTomo, config: Config, estado: Estado, fuente: Fuente,
-                    descargar_imagen, informar) -> str:
+                    descargar_imagen, informar, ritmo: Ritmo | None = None) -> str:
+    ritmo = ritmo or Ritmo()
     serie = accion.serie
     destino = ruta_segura(config, accion.relativo)
     if destino.exists():
@@ -240,7 +388,9 @@ def _construir_tomo(accion: ConstruirTomo, config: Config, estado: Estado, fuent
                 archivos.append(ruta)
                 continue
             ruta = trabajo / f"{formato_numero(version.numero)}.cbz"
-            fuente.descargar(serie, version, ruta)
+            # Si un capítulo está mal, el tomo no se monta; en la próxima ejecución se
+            # planifica otra vez sin esa versión (otro idioma, o los capítulos sueltos).
+            bajar_y_validar(serie, version, ruta, fuente, estado, ritmo)
             archivos.append(ruta)
             descargados += 1
 

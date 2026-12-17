@@ -13,6 +13,7 @@ Un fallo de una integración nunca hace fallar la ejecución: se informa y sigue
 from __future__ import annotations
 
 import os
+import re
 import stat
 from dataclasses import dataclass
 from pathlib import Path
@@ -84,19 +85,34 @@ def discord_enviar(webhook: str, texto: str) -> None:
     if actual.strip():
         trozos.append(actual)
     for trozo in trozos:
-        respuesta = requests.post(webhook, json={"username": "mangaser", "content": trozo}, timeout=30)
+        # flags 4 = SUPPRESS_EMBEDS: sin tarjetas de vista previa de los enlaces.
+        respuesta = requests.post(webhook, json={"username": "mangaser", "content": trozo, "flags": 4},
+                                  timeout=30)
         respuesta.raise_for_status()
+
+
+POR_SERIE = 8        # líneas por serie en el resumen
+FALLOS = 5           # fallos detallados en el resumen
+
+
+def _sin_urls(texto: str) -> str:
+    return re.sub(r"\s*(for URL:\s*)?<?https?://\S+", "", texto).strip()
 
 
 def resumen(por_serie: dict[str, list[str]], fallidas: list[str], pendientes: int,
             extra: list[str] = ()) -> str:
+    """Corto a propósito: es para leerlo en el móvil, no un registro."""
     lineas = ["📚 **mangaser**"]
     for serie, hechas in por_serie.items():
-        lineas.append(f"**{serie}**")
-        lineas += [f"• {h}" for h in hechas]
+        lineas.append(f"**{serie}** ({len(hechas)})")
+        lineas += [f"• {_sin_urls(h)}" for h in hechas[:POR_SERIE]]
+        if len(hechas) > POR_SERIE:
+            lineas.append(f"• … y {len(hechas) - POR_SERIE} más")
     if fallidas:
-        lineas.append(f"⚠️ {len(fallidas)} fallida(s):")
-        lineas += [f"• {f}" for f in fallidas[:10]]
+        lineas.append(f"⚠️ {len(fallidas)} fallida(s) (se reintentan solas):")
+        lineas += [f"• {_sin_urls(f)[:180]}" for f in fallidas[:FALLOS]]
+        if len(fallidas) > FALLOS:
+            lineas.append(f"• … y {len(fallidas) - FALLOS} más")
     if pendientes:
         lineas.append(f"⏳ {pendientes} pendiente(s) para la próxima ejecución")
     lineas += list(extra)

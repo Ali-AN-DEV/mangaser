@@ -31,7 +31,7 @@ class TestIdiomaPrincipal(unittest.TestCase):
     def test_real_le_falta_uno_se_queda_en_espanol_y_rellena(self):
         versiones = [v(n) for n in range(1, 101)] + [v(n, "es-la") for n in range(1, 101) if n != 50]
         a, acciones = plan(versiones, seguir="todo", organizar="capitulos")
-        self.assertEqual(a.idioma_principal, "es-la")                      # 99 % ≥ 98 %
+        self.assertEqual(a.idioma_principal, "es")                         # español (es-la): 99 % ≥ 80 %
         idiomas = {x.version.numero: x.version.idioma for x in acciones}
         self.assertEqual(idiomas[50], "en")                                # hueco rellenado
         self.assertEqual(sum(i == "es-la" for i in idiomas.values()), 99)

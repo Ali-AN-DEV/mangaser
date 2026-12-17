@@ -10,8 +10,8 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from .estado import Estado
-from .modelos import Serie, Version, formato_numero, numero_normal
-from .perfil import aceptable, mejor, puntuacion
+from .modelos import Serie, Version, familia, formato_numero, numero_normal, tomo_en_titulo
+from .perfil import aceptable, puntuacion
 
 
 @dataclass
@@ -40,12 +40,22 @@ class Analisis:
     sin_version_aceptable: list[float] = field(default_factory=list)
     mejoras: list[Mejora] = field(default_factory=list)
     versiones: dict[float, list[Version]] = field(default_factory=dict)   # todas, por número
-    idioma_principal: str | None = None                    # un idioma para toda la serie
+    idioma_principal: str | None = None    # idioma de la serie ("es" incluye es-la), ver idioma_principal()
     cobertura: dict[str, float] = field(default_factory=dict)              # idioma -> fracción
+    rechazadas: int = 0                    # versiones descartadas antes por su contenido
+    tomos_disfrazados: list[float] = field(default_factory=list)   # "capítulos" titulados "Volume N"
 
 
 def analizar(serie: Serie, estado: Estado, versiones: list[Version]) -> Analisis:
     a = Analisis(serie=serie)
+    rechazadas = estado.rechazadas(serie.clave)
+    if rechazadas:
+        antes = len(versiones)
+        versiones = [v for v in versiones if v.id_fuente not in rechazadas]
+        a.rechazadas = antes - len(versiones)
+    # Un "capítulo" titulado "Volume 1" es un tomo entero (Ichi, NANA): ni se baja.
+    a.tomos_disfrazados = sorted({v.numero for v in versiones if tomo_en_titulo(v.titulo) is not None})
+    versiones = [v for v in versiones if tomo_en_titulo(v.titulo) is None]
 
     por_numero: dict[float, list[Version]] = defaultdict(list)
     por_idioma: dict[str, set[float]] = defaultdict(set)
@@ -87,12 +97,13 @@ def analizar(serie: Serie, estado: Estado, versiones: list[Version]) -> Analisis
         if elegida is None:
             a.sin_version_aceptable.append(numero)
             continue
-        alternativas = [
-            v for v in por_numero[numero] if v != elegida and aceptable(v, serie.perfil)
-        ]
+        alternativas = sorted(
+            (v for v in por_numero[numero] if v != elegida and aceptable(v, serie.perfil)),
+            key=lambda v: rango(v, serie.perfil, a.idioma_principal), reverse=True)
         a.faltan.append(Falta(numero, elegida, alternativas))
 
-    # Mejoras posibles (se informan; se aplicarán en la fase 5).
+    # Mejoras: un capítulo SUELTO que se bajó en otro idioma (para rellenar) se cambia
+    # cuando sale en el idioma de la serie. Lo que está dentro de un tomo no se toca.
     if serie.perfil.mejorar:
         for texto, ficha in estado.capitulos(serie.clave).items():
             if ficha.get("tomo") is not None:
@@ -108,28 +119,43 @@ def analizar(serie: Serie, estado: Estado, versiones: list[Version]) -> Analisis
     return a
 
 
+def familias(perfil) -> list[str]:
+    """Idiomas del perfil sin variantes, en orden: ("es", "es-la", "en") -> ["es", "en"]."""
+    return list(dict.fromkeys(familia(i) for i in perfil.idiomas))
+
+
 def idioma_principal(numeros: list[float], por_numero: dict[float, list[Version]], perfil
                      ) -> tuple[str | None, dict[str, float]]:
-    """El primer idioma del perfil con cobertura ≥ cobertura_minima; si ninguno llega,
-    el más completo (a igualdad, el preferido). Devuelve (idioma, coberturas)."""
+    """El idioma de la serie: el primero del perfil que cubra al menos
+    `cobertura_minima` (80 %) de los capítulos que interesan, contando sus variantes
+    juntas ("es" + "es-la" = español). Si ninguno llega, el más completo.
+
+    Devuelve (idioma, coberturas). Las coberturas van por idioma exacto y por idioma
+    sin variantes ("es" incluye es-la), para poder mostrarlas.
+    """
     if not numeros:
         return None, {}
     total = len(numeros)
-    cobertura = {
-        idioma: sum(any(v.idioma == idioma for v in por_numero[n]) for n in numeros) / total
-        for idioma in perfil.idiomas
-    }
-    for idioma in perfil.idiomas:
-        if cobertura[idioma] >= perfil.cobertura_minima:
-            return idioma, cobertura
-    mejor_idioma = max(perfil.idiomas, key=lambda i: (cobertura[i], -perfil.idiomas.index(i)))
-    return (mejor_idioma if cobertura[mejor_idioma] > 0 else None), cobertura
+
+    def cubre(condicion) -> float:
+        return sum(any(condicion(v) for v in por_numero[n]) for n in numeros) / total
+
+    cobertura = {idioma: cubre(lambda v, i=idioma: v.idioma == i) for idioma in perfil.idiomas}
+    por_familia = {f: cubre(lambda v, f=f: familia(v.idioma) == f and v.idioma in perfil.idiomas)
+                   for f in familias(perfil)}
+    cobertura.update({f"{f}*": c for f, c in por_familia.items()})
+    orden = familias(perfil)
+    for f in orden:
+        if por_familia[f] >= perfil.cobertura_minima:
+            return f, cobertura
+    mejor_familia = max(orden, key=lambda f: (por_familia[f], -orden.index(f)))
+    return (mejor_familia if por_familia[mejor_familia] > 0 else None), cobertura
 
 
 def rango(v: Version, perfil, principal: str | None) -> tuple:
-    """Para comparar versiones dentro de una serie: primero, estar en el idioma
-    principal; después, la puntuación del perfil."""
-    return (v.idioma == principal, puntuacion(v, perfil))
+    """Para comparar versiones dentro de una serie: primero, estar en el idioma de la
+    serie (cualquier variante: es o es-la); después, la puntuación del perfil."""
+    return (principal is not None and familia(v.idioma) == principal, puntuacion(v, perfil))
 
 
 def elegir(versiones: list[Version], perfil, principal: str | None) -> Version | None:

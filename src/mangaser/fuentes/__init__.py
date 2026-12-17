@@ -9,9 +9,9 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-from .base import Fuente, FuenteNoDisponible
+from .base import CapituloNoDescargable, Fuente, FuenteBloqueada, FuenteNoDisponible
 
-__all__ = ["Fuente", "FuenteNoDisponible", "para_url", "FuenteDesconocida"]
+__all__ = ["CapituloNoDescargable", "Fuente", "FuenteBloqueada", "FuenteNoDisponible", "para_url", "FuenteDesconocida"]
 
 
 class FuenteDesconocida(ValueError):

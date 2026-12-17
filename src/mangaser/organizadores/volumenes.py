@@ -7,8 +7,10 @@ Un tomo N se CONFIRMA (se puede construir) cuando:
     o bien la serie está terminada y MangaUpdates cuenta N entre los publicados;
   - y, si MangaUpdates da un número de tomos publicados, N no lo supera.
 
-El tomo se monta en UN SOLO IDIOMA: el primero del perfil que tenga todos sus
-capítulos; dentro de él, la mejor versión de cada capítulo (oficial primero).
+El tomo se monta en UN SOLO IDIOMA: el de la serie si lo tiene completo, si no el
+siguiente del perfil que lo tenga completo; dentro de él, la mejor versión de cada
+capítulo (oficial primero). Así, en una serie en español, un tomo que solo existe
+completo en inglés se monta en inglés, y el resto en español.
 """
 
 from __future__ import annotations
@@ -16,7 +18,7 @@ from __future__ import annotations
 from ..acciones import ConstruirTomo
 from ..analisis import Analisis
 from ..contexto import Contexto
-from ..modelos import Serie, Version, numero_normal
+from ..modelos import Serie, Version, familia, numero_normal
 from ..perfil import puntuacion
 from ..reparto import dentro, enteros_esperados, por_cantidad
 
@@ -94,12 +96,13 @@ def confirmados(ctx: Contexto, tomos: dict[int, list[float]] | None = None,
 
 def elegir_versiones(capitulos: list[float], analisis: Analisis, serie: Serie
                      ) -> tuple[str, list[Version]] | None:
-    """Un idioma para todo el tomo: el principal de la serie si lo tiene completo;
-    si no, el primero del perfil que lo tenga completo."""
-    orden = list(serie.perfil.idiomas)
-    if analisis.idioma_principal in orden:
-        orden.remove(analisis.idioma_principal)
-        orden.insert(0, analisis.idioma_principal)
+    """Un solo idioma para todo el tomo (nunca se mezclan): primero las variantes del
+    idioma de la serie (es, luego es-la), después el resto del perfil, en su orden.
+    Vale el primero que tenga TODOS los capítulos del tomo (los extras x.5 se omiten
+    si en ese idioma no existen)."""
+    perfil = list(serie.perfil.idiomas)
+    orden = ([i for i in perfil if familia(i) == analisis.idioma_principal]
+             + [i for i in perfil if familia(i) != analisis.idioma_principal])
     for idioma in orden:
         elegidas = []
         for cap in capitulos:
