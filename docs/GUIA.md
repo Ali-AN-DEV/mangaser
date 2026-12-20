@@ -42,6 +42,22 @@ tmux new -s importar "mangaser importar URL; read"     # salir sin pararlo: Ctrl
 | Una serie con el título o los tomos raros en Komga | MangaDex la confundió con otra | `mangaser check serie` y pásame la salida |
 | `check` dice «MangaDex no sabe qué capítulos forman cada tomo» | Serie con licencia (pasa con Fairy Tail) | Busca «List of … chapters» en Wikipedia y añade `reparto = "1-9, 10-18, …"` a su bloque |
 
+## Fuentes (de dónde salen los capítulos)
+
+Hoy hay dos: **MangaFire** y **MangaDex** (su API oficial; no tiene las series con licencia). Se eligen en `~/.config/mangaser/series.toml`, sin tocar nada más:
+
+```toml
+[fuentes]
+activas = ["mangafire", "mangadex"]     # las que se usan, por orden de preferencia
+```
+
+- Sin `[fuentes]`, solo se usa MangaFire (como siempre).
+- En una serie, `fuentes = ["mangadex"]` hace que esa serie use solo esas (manda sobre `activas`).
+- En una serie, `idioma = "en"` la deja siempre en ese idioma, pase lo que pase con la regla del 80 %.
+- Quitar una fuente = sacarla de la lista. Lo ya descargado no se toca.
+- Si una fuente falla, las series que la usan se dejan para luego (no se planifican con datos a medias); las demás siguen.
+- Cada fuente lleva su propio ritmo, su tope de 100 capítulos al día y su control de bloqueos.
+
 ## Portadas en inglés con Komf (opcional)
 
 Komf puede poner en Komga la portada oficial de cada tomo de editoriales en inglés (Viz, Kodansha, Yen Press…), sin tocar el archivo. Se activa en su configuración (`bookCovers`, y los proveedores de esas editoriales). Lo configuramos juntos cuando quieras: pásame tu `application.yml` **quitando antes usuarios, contraseñas y claves**.

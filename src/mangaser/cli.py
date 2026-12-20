@@ -25,7 +25,8 @@ from .analisis import Analisis, analizar
 from .config import ConfigError, cargar, ruta_config
 from .ejecutor import ejecutar
 from .estado import Estado
-from .fuentes import Fuente, FuenteBloqueada, FuenteDesconocida, FuenteNoDisponible, para_url
+from .fuentes import (Fuente, FuenteBloqueada, FuenteDesconocida, FuenteNoDisponible, de_la_serie,
+                      para_url, por_nombre)
 from .modelos import Config, Serie, Version, formato_numero
 from .contexto import Cache, Contexto, cargar as cargar_contexto
 from .organizadores import planificar
@@ -72,14 +73,18 @@ def _apuntar_bloqueo(nombre: str, estado: Estado, avisar: "_Avisos | None") -> N
 
 
 def _listar(fuente: Fuente, serie: Serie, config: Config) -> list[Version]:
-    """Versiones de la serie. Para no pedir lo mismo cada hora, se guarda HORAS_LISTA."""
-    if not getattr(fuente, "cachear_lista", False):
-        return fuente.listar_versiones(serie)
-    from dataclasses import asdict
-    cache = Cache(config.datos / "cache")
-    datos = cache.obtener(f"lista-{fuente.nombre}-{serie.clave}", HORAS_LISTA,
-                          lambda: [asdict(v) for v in fuente.listar_versiones(serie)])
-    return [Version(**d) for d in datos]
+    """Versiones de la serie en esa fuente. Para no pedir lo mismo cada hora, se guarda
+    HORAS_LISTA. Cada versión queda marcada con el nombre de la fuente que la dio: es la
+    que luego se usa para descargarla."""
+    from dataclasses import asdict, replace
+    if getattr(fuente, "cachear_lista", False):
+        cache = Cache(config.datos / "cache")
+        datos = cache.obtener(f"lista-{fuente.nombre}-{serie.clave}", HORAS_LISTA,
+                              lambda: [asdict(v) for v in fuente.listar_versiones(serie)])
+        versiones = [Version(**d) for d in datos]
+    else:
+        versiones = fuente.listar_versiones(serie)
+    return [v if v.fuente == fuente.nombre else replace(v, fuente=fuente.nombre) for v in versiones]
 
 
 GUIA = """\
@@ -519,7 +524,10 @@ def cmd_run(config: Config, estado: Estado, series: list[Serie], max_descargas: 
             print(linea)
         from .ejecutor import PAUSA, descargas_necesarias
         total = sum(descargas_necesarias(a, estado) for a in acciones)
-        quedan_hoy = max(0, config.max_diario - estado.descargas_hoy())
+        usadas = {v.fuente for a in acciones for v in ([a.version] if hasattr(a, "version") else
+                                                       getattr(a, "versiones", ()))}
+        quedan_hoy = max(0, min((config.max_diario - estado.descargas_hoy(f) for f in usadas),
+                                default=config.max_diario))
         capitulos = min(total, max_descargas, quedan_hoy)
         minutos = capitulos * (sum(PAUSA) / 2 + 10) / 60
         duracion = f"~{minutos / 60:.1f} h" if minutos >= 90 else f"~{max(1, round(minutos))} min"
@@ -528,7 +536,7 @@ def cmd_run(config: Config, estado: Estado, series: list[Serie], max_descargas: 
             tope = f" (quedan {quedan_hoy} del tope de {config.max_diario} al día; el resto, mañana)"
         print(f"Ejecutando {len(acciones)} acción(es): {capitulos} capítulo(s) a descargar{tope}, "
               f"con pausas de {PAUSA[0]:.0f}-{PAUSA[1]:.0f} s entre uno y otro ({duracion}).")
-        resultado = ejecutar(acciones, config, estado, _fuente, max_descargas,
+        resultado = ejecutar(acciones, config, estado, por_nombre, max_descargas,
                              hay_espacio=lambda: hay_espacio(config.biblioteca, config.espacio_minimo_gb))
 
     print(f"\nHechas: {len(resultado.hechas)} · fallidas: {len(resultado.fallidas)}"
@@ -645,10 +653,6 @@ def cmd_probar(config: Config, ruta_config: Path) -> int:
     return SALIDA_FALLOS if fallos else SALIDA_OK
 
 
-def _fuente(serie: Serie) -> Fuente:
-    return para_url(serie.url)
-
-
 def _planificar_todo(series: list[Serie], estado: Estado, mostrar_info: bool, config: Config,
                      avisar: "_Avisos | None" = None):
     """Analiza y planifica cada serie. Comprueba cada fuente una sola vez."""
@@ -656,28 +660,44 @@ def _planificar_todo(series: list[Serie], estado: Estado, mostrar_info: bool, co
     planes: list[tuple[Serie, list[Accion]]] = []
     codigo = SALIDA_OK
     for serie in series:
-        fuente = _fuente(serie)
-        if fuente.nombre not in disponibles:
-            disponibles[fuente.nombre] = _fuente_lista(fuente, estado, avisar)
-        if not disponibles[fuente.nombre]:
-            codigo = SALIDA_FUENTE
-            continue
         completa = estado.completa_hasta(serie.clave)
         if completa:
             if mostrar_info:
                 print(f"\n• {serie.nombre}: terminada y completa; no se consulta hasta el {completa:%d/%m}.")
             continue
-        try:
-            analisis = analizar(serie, estado, _listar(fuente, serie, config))
-        except FuenteBloqueada:
-            _apuntar_bloqueo(fuente.nombre, estado, avisar)
-            disponibles[fuente.nombre] = False      # ni una petición más a esta fuente
+        fuentes = de_la_serie(serie, config.fuentes)
+        if not fuentes:
+            print(f"• {serie.nombre}: ninguna de las fuentes activas ({', '.join(config.fuentes)}) sirve "
+                  "para esta serie. Revisa [fuentes] o su línea «fuentes».")
+            continue
+        versiones, falla = [], ""
+        for fuente in fuentes:
+            if fuente.nombre not in disponibles:
+                disponibles[fuente.nombre] = _fuente_lista(fuente, estado, avisar)
+            if not disponibles[fuente.nombre]:
+                falla = f"{NOMBRES.get(fuente.nombre, fuente.nombre)} no está disponible"
+                break
+            try:
+                versiones += _listar(fuente, serie, config)
+            except FuenteBloqueada:
+                _apuntar_bloqueo(fuente.nombre, estado, avisar)
+                disponibles[fuente.nombre] = False      # ni una petición más a esta fuente
+                falla = f"{NOMBRES.get(fuente.nombre, fuente.nombre)} nos ha bloqueado"
+                break
+            except FuenteNoDisponible as error:
+                falla = f"{NOMBRES.get(fuente.nombre, fuente.nombre)} falló ({error})"
+                break
+        if falla:
+            # Sin la lista de TODAS sus fuentes no se planifica: con datos a medias la regla
+            # de idioma podría cambiar sin motivo, o faltarían versiones mejores.
+            if len(fuentes) > 1:
+                print(f"• {serie.nombre}: {falla}; no la toco con datos a medias. "
+                      "Para usar solo otras fuentes: fuentes = [...] en su bloque.")
+            else:
+                print(f"• {serie.nombre}: {falla}; se reintentará más tarde.")
             codigo = SALIDA_FUENTE
             continue
-        except FuenteNoDisponible as error:
-            print(f"• {serie.nombre}: la fuente falló ({error})")
-            codigo = SALIDA_FUENTE
-            continue
+        analisis = analizar(serie, estado, versiones)
         contexto = cargar_contexto(serie, config, estado) if serie.organizar != "capitulos" else Contexto()
         acciones = planificar(serie, analisis, contexto)
         planes.append((serie, acciones))
@@ -697,7 +717,12 @@ def _mostrar(a: Analisis, acciones: list[Accion], ctx: Contexto, config: Config,
     s = a.serie
     print(f"\n• {s.nombre}  (seguir: {s.seguir} · organizar: {s.organizar} · perfil: {s.perfil.nombre})")
     idiomas = ", ".join(f"{i}: {n}" for i, n in a.capitulos_por_idioma.items()) or "ninguno"
-    print(f"    en la fuente: hasta el {formato_numero(a.ultimo_fuente) if a.ultimo_fuente is not None else '—'}"
+    por_fuente: dict[str, int] = {}
+    for version in (v for lista in a.versiones.values() for v in lista):
+        por_fuente[version.fuente] = por_fuente.get(version.fuente, 0) + 1
+    if por_fuente:
+        print("    fuentes: " + ", ".join(f"{NOMBRES.get(f, f)} ({n} versiones)" for f, n in por_fuente.items()))
+    print(f"    en las fuentes: hasta el {formato_numero(a.ultimo_fuente) if a.ultimo_fuente is not None else '—'}"
           f" · por idioma: {idiomas}")
     if a.ignorados_raros:
         print(f"    numeración rara, se ignora: {len(a.ignorados_raros)} entradas"

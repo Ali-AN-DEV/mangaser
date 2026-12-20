@@ -127,7 +127,6 @@ class TestEjecutarTomo(unittest.TestCase):
         self.papelera = carpeta_temporal()
 
     def correr(self, fuente, ctx, max_descargas=50, **serie):
-        from mangaser.config import desde_dict
         cfg = config(biblioteca=self.biblioteca, datos=self.datos, **serie)
         cfg = cfg.__class__(**{**cfg.__dict__, "papelera": self.papelera})
         estado = Estado.cargar(cfg.datos / "estado.json")

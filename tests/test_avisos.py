@@ -72,7 +72,7 @@ class TestRunConAvisos(unittest.TestCase):
         os.chmod(env, 0o600)
         falsa = FuenteFalsa(versiones, caida=caida)
         falsa.nombre = "mangafire"
-        F._creadas["mangafire.to"] = falsa
+        F._creadas["mangafire"] = falsa
 
     def correr(self, *extra):
         from mangaser.cli import main
@@ -117,7 +117,7 @@ class TestRunConAvisos(unittest.TestCase):
         from mangaser.cli import main
         import mangaser.mangadex as MD
         self.preparar([v(n) for n in range(1, 31)])
-        falsa = __import__("mangaser.fuentes", fromlist=["x"])._creadas["mangafire.to"]
+        falsa = __import__("mangaser.fuentes", fromlist=["x"])._creadas["mangafire"]
         llamadas = {"discord": [], "kuma": []}
         with mock.patch.object(avisos, "komga_escanear", lambda *a: None), \
              mock.patch.object(avisos, "discord_enviar", lambda w, t: llamadas["discord"].append(t)), \

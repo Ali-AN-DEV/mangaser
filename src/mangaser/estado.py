@@ -119,14 +119,21 @@ class Estado:
             "capitulo": numero, "motivo": motivo, "hasta": hasta,
             "fecha": datetime.now().isoformat(timespec="seconds")}
 
-    def descargas_hoy(self) -> int:
-        """Descargas pedidas a las fuentes hoy (para el tope diario)."""
+    def descargas_hoy(self, fuente: str | None = None) -> int:
+        """Descargas pedidas hoy a una fuente (o a todas), para el tope diario."""
         cuenta = self.datos.get("descargas_dia", {})
-        return cuenta.get("n", 0) if cuenta.get("fecha") == datetime.now().date().isoformat() else 0
+        if cuenta.get("fecha") != datetime.now().date().isoformat():
+            return 0
+        por_fuente = cuenta.get("por_fuente", {})
+        return sum(por_fuente.values()) if fuente is None else por_fuente.get(fuente, 0)
 
-    def contar_descarga(self) -> None:
+    def contar_descarga(self, fuente: str = "") -> None:
         hoy = datetime.now().date().isoformat()
-        self.datos["descargas_dia"] = {"fecha": hoy, "n": self.descargas_hoy() + 1}
+        cuenta = self.datos.get("descargas_dia", {})
+        if cuenta.get("fecha") != hoy or "por_fuente" not in cuenta:
+            cuenta = {"fecha": hoy, "por_fuente": {}}
+        cuenta["por_fuente"][fuente] = cuenta["por_fuente"].get(fuente, 0) + 1
+        self.datos["descargas_dia"] = cuenta
 
     def completa_hasta(self, clave: str, ahora: datetime | None = None) -> datetime | None:
         """Una serie terminada y ya completa no se consulta hasta esta fecha."""

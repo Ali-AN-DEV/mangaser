@@ -67,6 +67,8 @@ class Serie:
     # Reparto en tomos indicado por ti (para series sin datos en MangaDex):
     reparto: dict[int, tuple[float, float]] = field(default_factory=dict)   # tomo -> (desde, hasta)
     capitulos_por_tomo: int | None = None
+    fuentes: tuple[str, ...] = ()      # vacío = las activas en [fuentes]; si no, estas (mandan)
+    idioma: str = ""                   # vacío = regla del 80 %; "en", "es"... = siempre ese
 
     @property
     def clave(self) -> str:
@@ -82,7 +84,8 @@ class Config:
     max_descargas: int
     perfiles: dict[str, Perfil]
     espacio_minimo_gb: float = 20.0    # no descargar si queda menos espacio libre
-    max_diario: int = 100              # capítulos al día como mucho (timer + importar juntos)
+    max_diario: int = 100              # capítulos al día como mucho, POR FUENTE (timer + importar)
+    fuentes: tuple[str, ...] = ("mangafire",)   # [fuentes] activas, por orden de preferencia
     papelera_dias: int = 30            # vaciar de la papelera lo más antiguo (0 = nunca)
     copias: Path = Path("~/copias/mangaser").expanduser()   # copia de una carpeta al adoptarla
     komga_url: str = ""                # p. ej. http://localhost:25600

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from ..modelos import Serie, Version
 
@@ -31,8 +32,18 @@ class CapituloNoDescargable(Exception):
 
 
 class Fuente(ABC):
+    """Una web de la que sacar capítulos. Para añadir una, ver fuentes/__init__.py."""
+
     nombre: str = "base"
-    bloqueada: bool = False     # lo pone disponible() si lo que ve es un bloqueo
+    dominios: tuple[str, ...] = ()            # webs cuyas URL sabe leer
+    pausa: tuple[float, float] = (30.0, 60.0)  # s entre capítulo y capítulo (aleatorio)
+    cachear_lista: bool = False                # guardar la lista de capítulos unas horas
+    bloqueada: bool = False                    # lo pone disponible() si lo que ve es un bloqueo
+
+    def sirve_para(self, serie: Serie) -> bool:
+        """¿Puede esta fuente dar capítulos de esta serie? Por defecto, si la URL de la
+        serie es de una de sus webs. Una fuente puede ampliarlo (MangaDex: con su ID)."""
+        return urlsplit(serie.url).netloc.lower().removeprefix("www.") in self.dominios
 
     @abstractmethod
     def disponible(self) -> bool:

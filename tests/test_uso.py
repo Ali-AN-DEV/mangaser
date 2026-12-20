@@ -42,7 +42,7 @@ class Escenario(unittest.TestCase):
         os.chmod(env, 0o600)
         self.fuente = FuenteFalsa(versiones, **falsa)
         self.fuente.nombre = "mangafire"
-        F._creadas["mangafire.to"] = self.fuente
+        F._creadas["mangafire"] = self.fuente
 
     def main(self, *args):
         from mangaser.cli import main

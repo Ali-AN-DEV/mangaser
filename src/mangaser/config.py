@@ -47,7 +47,8 @@ def cargar(ruta: Path | None = None) -> Config:
 
 
 def desde_dict(datos: dict[str, Any]) -> Config:
-    _solo_claves(datos, {"general", "perfiles", "serie", "komga"}, "el archivo")
+    _solo_claves(datos, {"general", "perfiles", "serie", "komga", "fuentes"}, "el archivo")
+    activas = _fuentes(datos.get("fuentes", {}))
 
     general = datos.get("general", {})
     _solo_claves(general, {"biblioteca", "datos", "max_descargas", "papelera",
@@ -98,6 +99,7 @@ def desde_dict(datos: dict[str, Any]) -> Config:
         max_descargas=max_descargas,
         espacio_minimo_gb=float(espacio_minimo),
         max_diario=max_diario,
+        fuentes=activas,
         copias=copias,
         komga_url=komga_url,
         komga_biblioteca=komga_biblioteca,
@@ -132,8 +134,27 @@ def _perfil(nombre: str, datos: Any) -> Perfil:
 _CLAVES_SERIE = {
     "nombre", "carpeta", "url", "seguir", "organizar", "perfil", "tipo",
     "mangadex", "mangaupdates", "anilist", "proteger_adoptados", "tengo_hasta",
-    "reparto", "capitulos_por_tomo",
+    "reparto", "capitulos_por_tomo", "fuentes", "idioma",
 }
+
+
+def _lista_fuentes(valor: Any, donde: str) -> tuple[str, ...]:
+    from .fuentes import NOMBRES
+    if not isinstance(valor, list) or not valor or not all(isinstance(n, str) for n in valor):
+        raise ConfigError(f'{donde}: debe ser una lista de nombres, p. ej. ["mangafire", "mangadex"]')
+    desconocidas = [n for n in valor if n not in NOMBRES]
+    if desconocidas:
+        raise ConfigError(f'{donde}: no conozco {", ".join(desconocidas)}. Disponibles: {", ".join(NOMBRES)}')
+    return tuple(dict.fromkeys(valor))
+
+
+def _fuentes(datos: Any) -> tuple[str, ...]:
+    """[fuentes] activas = [...]: qué fuentes se usan y en qué orden de preferencia."""
+    from .fuentes import POR_DEFECTO
+    _solo_claves(datos, {"activas"}, "[fuentes]")
+    if "activas" not in datos:
+        return POR_DEFECTO
+    return _lista_fuentes(datos["activas"], '[fuentes] "activas"')
 
 
 def _serie(datos: Any, posicion: int, perfiles: dict[str, Perfil]) -> Serie:
@@ -205,7 +226,19 @@ def _serie(datos: Any, posicion: int, perfiles: dict[str, Perfil]) -> Serie:
         tengo_hasta=float(tengo) if tengo is not None else None,
         reparto=reparto,
         capitulos_por_tomo=por_tomo,
+        fuentes=_lista_fuentes(datos["fuentes"], f'{donde}: "fuentes"') if "fuentes" in datos else (),
+        idioma=_idioma(datos, donde, perfiles[nombre_perfil]),
     )
+
+
+def _idioma(datos: Any, donde: str, perfil: Perfil) -> str:
+    """idioma = "en": la serie va siempre en ese idioma (variantes incluidas: "es" = es + es-la)."""
+    from .modelos import familia
+    idioma = _texto(datos, "idioma", donde)
+    if idioma and familia(idioma) not in {familia(i) for i in perfil.idiomas}:
+        raise ConfigError(f'{donde}: "idioma" = "{idioma}" no está en los idiomas del perfil '
+                          f'({", ".join(perfil.idiomas)})')
+    return familia(idioma) if idioma else ""
 
 
 def _dict(datos: Any, donde: str) -> dict:

@@ -40,7 +40,8 @@ from .estado import Estado
 from .fuentes import CapituloNoDescargable, Fuente, FuenteBloqueada, FuenteNoDisponible
 from .modelos import Config, Serie, Version, formato_numero, titulo_capitulo, tomo_en_titulo
 
-PAUSA = (30.0, 60.0)          # segundos entre una descarga y la siguiente (aleatorio)
+PAUSA = (30.0, 60.0)          # segundos entre descargas si la fuente no dice otra cosa
+SIN_PAUSAS = False            # solo para las pruebas
 FALLOS_SEGUIDOS = 3           # tantos fallos seguidos = la fuente tiene problemas: parar
 MIN_PAGINAS = 3               # menos que esto es una versión rota
 MAX_PAGINAS = {"manga": 150, "manhwa": 400}   # más que esto, "capítulo" sospechoso de ser un tomo
@@ -61,23 +62,22 @@ class ErrorContenido(Exception):
 
 
 class Ritmo:
-    """Pausa entre descargas. `dormir` se puede sustituir en las pruebas."""
+    """Pausa entre descargas, llevada POR FUENTE: cada una con su ritmo (Fuente.pausa).
+    Con `pausa` fija se ignora el de la fuente; `dormir` se puede sustituir en las pruebas."""
 
     def __init__(self, pausa: tuple[float, float] | None = None, dormir: Callable[[float], None] = time.sleep):
-        self.pausa = pausa if pausa is not None else PAUSA
+        self.fija = pausa
         self.dormir = dormir
-        self._ultima: float | None = None
+        self._ultima: dict[str, float] = {}
 
-    def esperar(self) -> None:
-        if self._ultima is not None and self.pausa[1] > 0:
-            restante = random.uniform(*self.pausa) - (time.monotonic() - self._ultima)
+    def esperar(self, fuente: str = "", pausa: tuple[float, float] | None = None) -> None:
+        p = self.fija if self.fija is not None else ((0.0, 0.0) if SIN_PAUSAS else (pausa or PAUSA))
+        ultima = self._ultima.get(fuente)
+        if ultima is not None and p[1] > 0:
+            restante = random.uniform(*p) - (time.monotonic() - ultima)
             if restante > 0:
                 self.dormir(restante)
-        self._ultima = time.monotonic()
-
-    @property
-    def media(self) -> float:
-        return sum(self.pausa) / 2
+        self._ultima[fuente] = time.monotonic()
 
 
 def problema_contenido(paginas: int, titulo: str, tipo: str, mediana: float | None) -> tuple[str, bool] | None:
@@ -164,7 +164,8 @@ def ejecutar(
     inicio = time.monotonic()
     for indice, accion in enumerate(acciones):
         necesarias = descargas_necesarias(accion, estado)
-        if necesarias and estado.descargas_hoy() + necesarias > config.max_diario:
+        por_fuente = _por_fuente(accion, estado)
+        if any(estado.descargas_hoy(f) + n > config.max_diario for f, n in por_fuente.items()):
             r.tope_diario = True
             informar(f"  ⏸ tope diario alcanzado ({config.max_diario} capítulos): sigue mañana.")
             r.pendientes = _pendientes(acciones[indice:])
@@ -184,7 +185,7 @@ def ejecutar(
             texto = _aplicar(accion, config, estado, fuente_de, descargar_imagen, informar, ritmo)
         except FuenteBloqueada as error:
             r.fuente_caida = True
-            r.bloqueada = fuente_de(accion.serie).nombre
+            r.bloqueada = getattr(error, "fuente", "") or "la fuente"
             informar(f"  ✗ {error}. Paro aquí: insistir solo alargaría el bloqueo.")
             r.pendientes = _pendientes(acciones[indice:])
             break
@@ -227,11 +228,11 @@ def _aplicar(accion: Accion, config: Config, estado: Estado, fuente_de,
         estado.guardar()
         return accion.describir()
     if isinstance(accion, DescargarCapitulo):
-        return _descargar_capitulo(accion, config, estado, fuente_de(accion.serie), ritmo)
+        return _descargar_capitulo(accion, config, estado, fuente_de, ritmo)
     if isinstance(accion, ConstruirTomo):
         if descargar_imagen is None:
             from .mangadex import descargar_imagen
-        return _construir_tomo(accion, config, estado, fuente_de(accion.serie),
+        return _construir_tomo(accion, config, estado, fuente_de,
                                descargar_imagen, informar, ritmo)
     raise TypeError(f"Acción desconocida: {accion!r}")
 
@@ -251,11 +252,14 @@ def bajar_y_validar(serie: Serie, version: Version, destino: Path, fuente: Fuent
     verdad. Si no lo es, la apunta como rechazada y lanza ErrorContenido."""
     from .cbz import paginas as paginas_de
 
-    ritmo.esperar()
+    ritmo.esperar(fuente.nombre, getattr(fuente, "pausa", None))
     destino.unlink(missing_ok=True)
-    estado.contar_descarga()            # cuenta para el tope diario aunque luego falle
+    estado.contar_descarga(version.fuente)   # cuenta para el tope diario aunque luego falle
     try:
         fuente.descargar(serie, version, destino)
+    except FuenteNoDisponible as error:      # (también FuenteBloqueada) para saber cuál fue
+        error.fuente = fuente.nombre
+        raise
     except CapituloNoDescargable as error:
         # La web va bien pero este capítulo no: se aparta un día (no atasca la cola).
         destino.unlink(missing_ok=True)
@@ -274,7 +278,7 @@ def bajar_y_validar(serie: Serie, version: Version, destino: Path, fuente: Fuent
 
 
 def _descargar_capitulo(
-    accion: DescargarCapitulo, config: Config, estado: Estado, fuente: Fuente, ritmo: Ritmo
+    accion: DescargarCapitulo, config: Config, estado: Estado, fuente_de, ritmo: Ritmo
 ) -> str:
     serie = accion.serie
     destino = ruta_segura(config, accion.relativo)
@@ -293,7 +297,7 @@ def _descargar_capitulo(
         descargado = staging / f"{serie.clave}-{formato_numero(version.numero)}-{version.id_fuente}.cbz"
         try:
             try:
-                bajar_y_validar(serie, version, descargado, fuente, estado, ritmo)
+                bajar_y_validar(serie, version, descargado, fuente_de(version.fuente), estado, ritmo)
             except ErrorContenido as error:
                 ultimo_error = error
                 continue
@@ -342,13 +346,28 @@ def _descargar_capitulo(
 # -- Tomos ---------------------------------------------------------------------
 
 def _reutilizable(serie: Serie, version, estado: Estado) -> str | None:
-    """Ruta relativa del capítulo suelto si ya está descargado con ESTA misma versión."""
+    """Ruta relativa del capítulo suelto si ya está descargado en el mismo idioma y con
+    la misma oficialidad. No se mira el identificador ni la fuente: MangaFire cambió sus
+    identificadores en dic-2026, y el mismo capítulo puede venir de otra fuente; volver a
+    bajarlo solo gastaría peticiones."""
     ficha = estado.capitulos(serie.clave).get(formato_numero(version.numero))
     if (ficha and ficha.get("tomo") is None and ficha.get("archivo")
-            and ficha.get("idioma") == version.idioma and ficha.get("oficial") == version.oficial
-            and str(ficha.get("id_fuente")) == version.id_fuente):
+            and ficha.get("idioma") == version.idioma and ficha.get("oficial") == version.oficial):
         return ficha["archivo"]
     return None
+
+
+def _por_fuente(accion: Accion, estado: Estado) -> dict[str, int]:
+    """Cuántas descargas pediría la acción a cada fuente (para el tope diario)."""
+    if isinstance(accion, DescargarCapitulo):
+        return {accion.version.fuente: 1}
+    if isinstance(accion, ConstruirTomo):
+        cuenta: dict[str, int] = {}
+        for version in accion.versiones:
+            if not _reutilizable(accion.serie, version, estado):
+                cuenta[version.fuente] = cuenta.get(version.fuente, 0) + 1
+        return cuenta
+    return {}
 
 
 def _destino_papelera(config: Config, ruta: Path) -> Path:
@@ -374,7 +393,7 @@ def a_papelera(config: Config, ruta: Path) -> Path:
     return destino
 
 
-def _construir_tomo(accion: ConstruirTomo, config: Config, estado: Estado, fuente: Fuente,
+def _construir_tomo(accion: ConstruirTomo, config: Config, estado: Estado, fuente_de,
                     descargar_imagen, informar, ritmo: Ritmo | None = None) -> str:
     ritmo = ritmo or Ritmo()
     serie = accion.serie
@@ -397,7 +416,7 @@ def _construir_tomo(accion: ConstruirTomo, config: Config, estado: Estado, fuent
             ruta = trabajo / f"{formato_numero(version.numero)}.cbz"
             # Si un capítulo está mal, el tomo no se monta; en la próxima ejecución se
             # planifica otra vez sin esa versión (otro idioma, o los capítulos sueltos).
-            bajar_y_validar(serie, version, ruta, fuente, estado, ritmo)
+            bajar_y_validar(serie, version, ruta, fuente_de(version.fuente), estado, ritmo)
             archivos.append(ruta)
             descargados += 1
 

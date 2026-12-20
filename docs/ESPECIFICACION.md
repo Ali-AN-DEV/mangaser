@@ -197,6 +197,19 @@ El ejemplo completo y comentado está en `ejemplos/series.toml`.
 5. **Mejoras:** un capítulo suelto de relleno (en otro idioma) se cambia cuando sale en el idioma de la serie.
 6. Komga escanea la biblioteca. Se envía un **resumen** corto a Discord si hubo novedades y el latido a Kuma.
 
+### Fuentes enchufables (20-dic-2026)
+
+Cada fuente es un archivo en `src/mangaser/fuentes/` con una clase que hereda de `Fuente` y declara su nombre, sus dominios, su ritmo (`pausa`) y para qué series sirve (`sirve_para`). Se registra en `fuentes/__init__.py` (`REGISTRO`). Cuáles se usan se decide en `series.toml`:
+
+- `[fuentes] activas = [...]`: las que se usan, por orden de preferencia. Sin ella, solo `mangafire` (el comportamiento de siempre).
+- En una serie, `fuentes = [...]` manda sobre `activas`; `idioma = "en"` fija el idioma (y se salta la regla del 80 %).
+- Las versiones de todas las fuentes de una serie se juntan y se eligen con el perfil. Cada versión recuerda de qué fuente vino y se descarga de esa.
+- **Datos a medias:** si una de las fuentes de una serie falla, esa serie no se planifica en esa ejecución (con una lista incompleta, la regla de idioma podría cambiar sin motivo).
+- Por fuente: ritmo (MangaFire 30–60 s, MangaDex 15–30 s), tope diario, bloqueos y caché de la lista.
+- Un capítulo suelto ya descargado se reutiliza al montar el tomo si coincide en número, idioma y oficialidad, venga de la fuente que venga (MangaFire cambió sus identificadores en dic-2026).
+
+**MangaDex** (`fuentes/mangadex.py`): API oficial; peticiones separadas 1 s (su límite es ~5/s), 0,3 s entre imágenes; usa el ID `mangadex` de la serie; descarta capítulos con enlace externo o sin páginas; todo se marca como no oficial (son traducciones de grupos). No tiene las series con licencia.
+
 ### Ritmo (lección del 15-dic-2026)
 
 La primera importación bajó unos 650 capítulos en 25 minutos sin pausas, y MangaFire (Cloudflare) bloqueó la IP de casa durante más de un día. Encima, dos fallos lo empeoraron: la comprobación de la fuente daba por buena una respuesta 403, y los errores de gallery-dl no se reconocían como bloqueo, así que se intentaron 389 descargas más estando bloqueados. Desde entonces:

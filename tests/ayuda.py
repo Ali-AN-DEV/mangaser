@@ -10,7 +10,7 @@ import mangaser.ejecutor as _ejecutor
 from mangaser.config import desde_dict
 
 # En las pruebas no se espera entre descargas (en la vida real, PAUSA = 30–60 s).
-_ejecutor.PAUSA = (0.0, 0.0)
+_ejecutor.SIN_PAUSAS = True
 from mangaser.fuentes.base import Fuente, FuenteBloqueada, FuenteNoDisponible
 from mangaser.modelos import Version
 
@@ -23,6 +23,9 @@ class FuenteFalsa(Fuente):
     """Fuente sin red: lista las versiones dadas y "descarga" un CBZ de 3 páginas."""
 
     nombre = "falsa"
+
+    def sirve_para(self, serie):
+        return True                      # en las pruebas, para cualquier serie
 
     def __init__(self, versiones=(), caida=False, falla_en=None, caida_en=None, titulo="Serie",
                  primera_pagina=None, paginas=None, bloquea_en=None, fallan=()):

@@ -84,6 +84,8 @@ def analizar(serie: Serie, estado: Estado, versiones: list[Version]) -> Analisis
 
     relevantes = [n for n in por_numero if interesa(n)] or list(por_numero)
     a.idioma_principal, a.cobertura = idioma_principal(relevantes, por_numero, serie.perfil)
+    if serie.idioma:                       # idioma = "en" en su bloque: manda sobre la regla
+        a.idioma_principal = serie.idioma
 
     descargados = {float(n) for n in estado.capitulos(serie.clave)}
     for numero in sorted(por_numero):

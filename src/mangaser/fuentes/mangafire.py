@@ -83,6 +83,8 @@ def _error_http(error: requests.RequestException) -> FuenteNoDisponible:
 
 class MangaFire(Fuente):
     nombre = "mangafire"
+    dominios = ("mangafire.to",)
+    pausa = (30.0, 60.0)        # muy prudente: nos bloqueó una vez (15-dic-2026)
     cachear_lista = True        # listar una serie son muchas peticiones: no repetirlo cada hora
 
     def __init__(self, api: MangaFireAPI | None = None, descargador=None):

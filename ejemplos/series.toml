@@ -17,6 +17,10 @@ url = "http://localhost:25600"
 biblioteca_id = "0SDTTA2HQKW41"     # el ID de tu biblioteca de manga en Komga
 
 # Perfiles de calidad. Cada serie usa "normal" salvo que diga otro.
+# Fuentes que se usan, por orden de preferencia (sin esta sección: solo mangafire).
+# [fuentes]
+# activas = ["mangafire", "mangadex"]
+
 [perfiles.normal]
 idiomas = ["es", "es-la", "en"]   # orden de preferencia: es (España) > es-la > en
 oficial_primero = true            # en el mismo idioma, la oficial
@@ -32,6 +36,8 @@ idiomas = ["en"]
 #   perfil    = "normal"
 #   tipo      = "manga"    | "manhwa"
 #   reparto   = "1-9, 10-18, ..."  o  capitulos_por_tomo = 9
+#   fuentes   = ["mangadex"]     # esta serie, solo de estas fuentes
+#   idioma    = "en"             # esta serie, siempre en este idioma
 #               (solo si MangaDex no sabe repartir la serie en tomos: `check` te avisa)
 
 [[serie]]
