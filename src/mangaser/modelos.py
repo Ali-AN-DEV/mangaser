@@ -82,6 +82,7 @@ class Config:
     max_descargas: int
     perfiles: dict[str, Perfil]
     espacio_minimo_gb: float = 20.0    # no descargar si queda menos espacio libre
+    max_diario: int = 100              # capítulos al día como mucho (timer + importar juntos)
     papelera_dias: int = 30            # vaciar de la papelera lo más antiguo (0 = nunca)
     copias: Path = Path("~/copias/mangaser").expanduser()   # copia de una carpeta al adoptarla
     komga_url: str = ""                # p. ej. http://localhost:25600

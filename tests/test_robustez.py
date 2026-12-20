@@ -284,3 +284,27 @@ class TestSinAtascos(Base):
         fuente.descargados.clear()
         _, _, acciones = self.correr(fuente, seguir="todo", organizar="capitulos")
         self.assertEqual(acciones, [])
+
+
+class TestTopeDiario(Base):
+    def test_no_pasa_del_tope_del_dia(self):
+        from mangaser.config import desde_dict
+        fuente = FuenteFalsa([v(n) for n in range(1, 31)])
+        cfg = config(biblioteca=self.biblioteca, datos=self.datos, papelera=self.papelera,
+                     seguir="todo", organizar="capitulos")
+        cfg = desde_dict({"general": {"biblioteca": str(cfg.biblioteca), "datos": str(cfg.datos),
+                                      "papelera": str(cfg.papelera), "max_diario": 12},
+                          "serie": [{"nombre": ICHI, "url": "https://mangafire.to/title/x-ichi",
+                                     "carpeta": ICHI, "seguir": "todo", "organizar": "capitulos"}]})
+        for _ in range(3):                                    # tres pasadas del timer el mismo día
+            estado = Estado.cargar(cfg.datos / "estado.json")
+            a = analizar(cfg.series[0], estado, fuente.listar_versiones(cfg.series[0]))
+            r = ejecutar(planificar(cfg.series[0], a, Contexto()), cfg, estado, lambda s: fuente, 10,
+                         self.mensajes.append)
+        self.assertEqual(len(fuente.descargados), 12)
+        self.assertTrue(r.tope_diario)
+        self.assertEqual(Estado.cargar(cfg.datos / "estado.json").descargas_hoy(), 12)
+
+    def test_valores_por_defecto(self):
+        cfg = self.cfg()
+        self.assertEqual((cfg.max_descargas, cfg.max_diario), (10, 100))

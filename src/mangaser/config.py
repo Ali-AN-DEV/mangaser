@@ -51,7 +51,7 @@ def desde_dict(datos: dict[str, Any]) -> Config:
 
     general = datos.get("general", {})
     _solo_claves(general, {"biblioteca", "datos", "max_descargas", "papelera",
-                           "espacio_minimo_gb", "papelera_dias", "copias"}, "[general]")
+                           "espacio_minimo_gb", "papelera_dias", "copias", "max_diario"}, "[general]")
     biblioteca = Path(_texto(general, "biblioteca", "[general]", obligatorio=True)).expanduser()
     if not biblioteca.is_absolute():
         raise ConfigError('[general]: "biblioteca" debe ser una ruta absoluta (/mnt/media/...)')
@@ -64,9 +64,12 @@ def desde_dict(datos: dict[str, Any]) -> Config:
     komga_biblioteca = _texto(komga, "biblioteca_id", "[komga]")
     if bool(komga_url) != bool(komga_biblioteca):
         raise ConfigError('[komga]: hacen falta "url" y "biblioteca_id" (o ninguno de los dos)')
-    max_descargas = general.get("max_descargas", 20)
+    max_descargas = general.get("max_descargas", 10)
     if not isinstance(max_descargas, int) or isinstance(max_descargas, bool) or max_descargas < 1:
         raise ConfigError('[general]: "max_descargas" debe ser un número entero ≥ 1')
+    max_diario = general.get("max_diario", 100)
+    if not isinstance(max_diario, int) or isinstance(max_diario, bool) or max_diario < 1:
+        raise ConfigError('[general]: "max_diario" debe ser un número entero ≥ 1 (capítulos al día)')
     espacio_minimo = general.get("espacio_minimo_gb", 20)
     if not isinstance(espacio_minimo, (int, float)) or isinstance(espacio_minimo, bool) or espacio_minimo < 0:
         raise ConfigError('[general]: "espacio_minimo_gb" debe ser un número ≥ 0 (GB libres mínimos)')
@@ -94,6 +97,7 @@ def desde_dict(datos: dict[str, Any]) -> Config:
         papelera=papelera,
         max_descargas=max_descargas,
         espacio_minimo_gb=float(espacio_minimo),
+        max_diario=max_diario,
         copias=copias,
         komga_url=komga_url,
         komga_biblioteca=komga_biblioteca,

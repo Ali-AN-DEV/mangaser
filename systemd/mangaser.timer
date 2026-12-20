@@ -1,17 +1,18 @@
-# Lanza mangaser.service cada hora.
+# Lanza mangaser.service cada 3 horas (cada pasada baja como mucho max_descargas = 10
+# capítulos, y nunca más de max_diario = 100 al día). Prudencia con la fuente.
 # Activar:     sudo systemctl enable --now mangaser.timer
 # Ver:         systemctl list-timers | grep mangaser
 # Registros:   journalctl -u mangaser -e
 # Desactivar:  sudo systemctl disable --now mangaser.timer
 
 [Unit]
-Description=Ejecutar mangaser cada hora
+Description=Ejecutar mangaser cada 3 horas
 
 [Timer]
-OnBootSec=10min
-OnCalendar=hourly
-# Un margen aleatorio para no coincidir siempre con otras tareas en punto
-RandomizedDelaySec=10min
+OnBootSec=15min
+OnCalendar=*-*-* 00/3:00:00
+# Un margen aleatorio para no ir siempre en punto
+RandomizedDelaySec=20min
 # Si el portátil estaba apagado a la hora, se ejecuta al arrancar
 Persistent=true
 

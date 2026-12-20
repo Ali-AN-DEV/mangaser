@@ -110,6 +110,7 @@ class Resultado:
     pendientes: int = 0
     fuente_caida: bool = False
     bloqueada: str = ""              # nombre de la fuente que nos bloqueó (no tocarla en horas)
+    tope_diario: bool = False        # se llegó al máximo de capítulos del día
     sin_espacio: bool = False
 
 
@@ -163,6 +164,11 @@ def ejecutar(
     inicio = time.monotonic()
     for indice, accion in enumerate(acciones):
         necesarias = descargas_necesarias(accion, estado)
+        if necesarias and estado.descargas_hoy() + necesarias > config.max_diario:
+            r.tope_diario = True
+            informar(f"  ⏸ tope diario alcanzado ({config.max_diario} capítulos): sigue mañana.")
+            r.pendientes = _pendientes(acciones[indice:])
+            break
         if necesarias and descargas > 0 and descargas + necesarias > max_descargas:
             r.pendientes = _pendientes(acciones[indice:])
             break
@@ -247,6 +253,7 @@ def bajar_y_validar(serie: Serie, version: Version, destino: Path, fuente: Fuent
 
     ritmo.esperar()
     destino.unlink(missing_ok=True)
+    estado.contar_descarga()            # cuenta para el tope diario aunque luego falle
     try:
         fuente.descargar(serie, version, destino)
     except CapituloNoDescargable as error:

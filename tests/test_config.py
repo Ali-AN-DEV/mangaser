@@ -33,7 +33,7 @@ class TestConfig(unittest.TestCase):
         self.assertEqual((str(serie.seguir), serie.organizar, serie.tipo, serie.perfil.nombre),
                          ("nuevos", "tomos", "manga", "normal"))
         self.assertTrue(serie.proteger_adoptados)
-        self.assertEqual(config.max_descargas, 20)
+        self.assertEqual(config.max_descargas, 10)             # prudencia: 10 por pasada del timer
 
     def test_manhwa_organiza_por_capitulos_por_defecto(self):
         self.assertEqual(desde_dict(base(tipo="manhwa")).series[0].organizar, "capitulos")

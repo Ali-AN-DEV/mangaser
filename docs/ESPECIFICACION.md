@@ -191,7 +191,7 @@ El ejemplo completo y comentado está en `ejemplos/series.toml`.
 ### Cada hora
 
 1. Si la fuente nos bloqueó hace menos de 12 h, **no se la toca** (ni una petición). Si no, una sola petición comprueba que responde: si no responde (LaLiga, caída) se reintenta a la hora siguiente; si lo que responde es un **bloqueo** (403/429 o la página de Cloudflare), se apunta, se avisa una vez y no se vuelve a tocar en 12 h.
-2. Se listan las versiones de cada serie. Esa lista se guarda **3 horas** (listar una serie larga son decenas de peticiones), y las peticiones a la API van separadas al menos 2 s.
+2. Se listan las versiones de cada serie. Esa lista se guarda **12 horas** (listar una serie larga son decenas de peticiones), y las peticiones a la API van separadas al menos 2 s. Una serie **terminada y completa** (MangaUpdates dice terminada y no queda nada por hacer) no se lista durante 30 días.
 3. **Capítulo nuevo:** se descarga la mejor versión disponible (ver «Idioma de la serie») y queda **suelto** en la biblioteca.
 4. **Cada descarga se comprueba.** Una versión con menos de 3 páginas está rota; un «capítulo» con título «Volume N» o con muchas más páginas que los demás (≥ 5 veces la mediana, mínimo 100; sin mediana, más de 150) es un **tomo entero subido como capítulo** (pasó con el «capítulo 0» de Ichi y de NANA). Se descarta, se prueba la siguiente versión y se apunta para no volver a bajarla: las rotas se reintentan pasada una semana; los tomos disfrazados, nunca.
 5. **Mejoras:** un capítulo suelto de relleno (en otro idioma) se cambia cuando sale en el idioma de la serie.
@@ -204,6 +204,7 @@ La primera importación bajó unos 650 capítulos en 25 minutos sin pausas, y Ma
 - **Un bloqueo para todo en el acto.** Tras un error de gallery-dl se comprueba con una petición si es un bloqueo; si lo es, no se intenta nada más.
 - **3 fallos seguidos** paran la ejecución: algo va mal con la fuente.
 - **Enfriamiento de 12 h** tras un bloqueo, con un único aviso (Discord + Kuma en rojo).
+- **Tope diario** de `max_diario` = 100 descargas (timer e `importar` juntos; cuenta también los intentos que fallan). El timer pasa **cada 3 horas** con `max_descargas` = 10. Medidas añadidas el 20-dic-2026, tras el segundo bloqueo.
 
 ### Una vez al día: tomos publicados
 
@@ -254,7 +255,7 @@ La primera importación bajó unos 650 capítulos en 25 minutos sin pausas, y Ma
 - **`mangaser probar`**: comprueba las tres integraciones y envía un mensaje de prueba.
 - **`run --silencioso`**: ejecución manual sin avisos.
 - **Copia al adoptar:** cuando `add` adopta una carpeta tuya con contenido, la copia antes a `~/copias/mangaser/<carpeta>-<fecha>`, salvo que dejara el disco por debajo del mínimo.
-- **Timer e importaciones:** el **timer** baja como mucho `max_descargas` capítulos por hora (20 por defecto), de sobra para lo nuevo de cada semana. **`mangaser importar`** no tiene tope de capítulos, pero va al **mismo ritmo** (pausas de 30–60 s): una serie de 200 capítulos tarda unas 3 horas; se deja en tmux. Si el timer llega mientras hay una importación en marcha, ve el cerrojo y sale sin hacer nada (código 5, que systemd no cuenta como fallo).
+- **Timer e importaciones:** el **timer** pasa cada 3 horas y baja como mucho `max_descargas` = 10 capítulos, de sobra para lo nuevo de cada semana. **`mangaser importar`** no tiene tope por pasada, pero va al **mismo ritmo** (pausas de 30–60 s) y respeta el **tope diario** de 100: una serie de 300 capítulos tarda unos 3 días; se deja en tmux. Si el timer llega mientras hay una importación en marcha, ve el cerrojo y sale sin hacer nada (código 5, que systemd no cuenta como fallo).
 - **Timer de systemd** (`systemd/mangaser.{service,timer}`):
   - se ejecuta cada hora, con hasta 10 min de margen aleatorio, y al arrancar si se perdió alguna ejecución;
   - con prioridad baja de CPU y de disco, para no molestar a Jellyfin ni a Immich;

@@ -119,6 +119,26 @@ class Estado:
             "capitulo": numero, "motivo": motivo, "hasta": hasta,
             "fecha": datetime.now().isoformat(timespec="seconds")}
 
+    def descargas_hoy(self) -> int:
+        """Descargas pedidas a las fuentes hoy (para el tope diario)."""
+        cuenta = self.datos.get("descargas_dia", {})
+        return cuenta.get("n", 0) if cuenta.get("fecha") == datetime.now().date().isoformat() else 0
+
+    def contar_descarga(self) -> None:
+        hoy = datetime.now().date().isoformat()
+        self.datos["descargas_dia"] = {"fecha": hoy, "n": self.descargas_hoy() + 1}
+
+    def completa_hasta(self, clave: str, ahora: datetime | None = None) -> datetime | None:
+        """Una serie terminada y ya completa no se consulta hasta esta fecha."""
+        hasta = self.serie(clave).get("completa_hasta")
+        if hasta and datetime.fromisoformat(hasta) > (ahora or datetime.now()):
+            return datetime.fromisoformat(hasta)
+        return None
+
+    def marcar_completa(self, clave: str, dias: int = 30) -> None:
+        hasta = datetime.now() + timedelta(days=dias)
+        self._serie_editable(clave)["completa_hasta"] = hasta.isoformat(timespec="seconds")
+
     def fijar_bloqueo(self, fuente: str, horas: float) -> datetime:
         hasta = datetime.now() + timedelta(hours=horas)
         self.datos.setdefault("fuentes", {})[fuente] = {"bloqueada_hasta": hasta.isoformat(timespec="seconds")}

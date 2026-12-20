@@ -189,3 +189,22 @@ class TestBusquedaMangaDex(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSeriesTerminadas(Escenario):
+    def test_terminada_y_completa_no_se_consulta_en_un_mes(self):
+        from mangaser.contexto import Contexto
+        from mangaser.mangaupdates import Publicacion
+        self.preparar([v(n, "en", True) for n in range(1, 7)], series=(
+            'nombre = "Tokyo Ghoul"\ncarpeta = "TG"\nurl = "https://mangafire.to/title/511q-tokyo-ghoul"\n'
+            'seguir = "todo"\norganizar = "solo_tomos"\n'))
+        def ctx(serie, config, estado):
+            return Contexto(reparto={"1": [1, 2, 3], "2": [4, 5, 6]}, publicacion=Publicacion(2, True),
+                            tomos_existentes={int(t) for t in estado.tomos(serie.clave)})
+        with mock.patch("mangaser.cli.cargar_contexto", ctx):
+            self.assertEqual(self.main("run"), 0)                 # monta los dos tomos
+            self.assertEqual(self.main("run"), 0)                 # nada que hacer: se marca completa
+            listar = mock.patch.object(self.fuente, "listar_por_url", side_effect=AssertionError("¡la listó!"))
+            with listar:
+                self.assertEqual(self.main("check"), 0)
+        self.assertTrue(any("terminada y completa" in linea for linea in self.salida))

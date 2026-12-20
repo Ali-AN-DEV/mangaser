@@ -34,7 +34,8 @@ SALIDA_OK, SALIDA_CONFIG, SALIDA_FUENTE, SALIDA_FALLOS, SALIDA_OCUPADO, SALIDA_E
 
 SIN_TOPE = 1_000_000    # `importar`: sin tope de capítulos (el ritmo sigue siendo el mismo)
 HORAS_BLOQUEO = 12      # tras un bloqueo, no se vuelve a tocar la fuente en este tiempo
-HORAS_LISTA = 3         # la lista de capítulos de cada serie se pide como mucho cada 3 h
+HORAS_LISTA = 12        # la lista de capítulos de cada serie se pide como mucho cada 12 h
+DIAS_COMPLETA = 30      # una serie terminada y completa se revisa una vez al mes
 
 
 def _fuente_lista(fuente: Fuente, estado: Estado, avisar: "_Avisos | None" = None) -> bool:
@@ -85,8 +86,8 @@ GUIA = """\
 mangaser: sigue tus mangas, los descarga y los ordena en tomos para Komga.
 
 Lo normal (no necesitas nada más):
-  mangaser add URL          seguir una serie. El timer la irá bajando sola (20 caps./hora)
-  mangaser importar URL     seguirla y bajarla YA, entera (va despacio a propósito: déjalo en tmux)
+  mangaser add URL          seguir una serie. El timer la irá bajando sola (cada 3 h, poco a poco)
+  mangaser importar URL     seguirla y empezar a bajarla ya (despacio y como mucho 100 caps./día: tmux)
   mangaser list             qué series sigues
   mangaser check [SERIE]    qué hay nuevo y qué haría, sin tocar nada
 
@@ -517,10 +518,14 @@ def cmd_run(config: Config, estado: Estado, series: list[Serie], max_descargas: 
         for linea in resumen_espacio(_bytes_previstos(planes, config, estado), config):
             print(linea)
         from .ejecutor import PAUSA, descargas_necesarias
-        capitulos = min(sum(descargas_necesarias(a, estado) for a in acciones), max_descargas)
+        total = sum(descargas_necesarias(a, estado) for a in acciones)
+        quedan_hoy = max(0, config.max_diario - estado.descargas_hoy())
+        capitulos = min(total, max_descargas, quedan_hoy)
         minutos = capitulos * (sum(PAUSA) / 2 + 10) / 60
         duracion = f"~{minutos / 60:.1f} h" if minutos >= 90 else f"~{max(1, round(minutos))} min"
         tope = "" if max_descargas >= SIN_TOPE else f", como mucho {max_descargas} en esta ejecución"
+        if total > capitulos and capitulos == quedan_hoy:
+            tope = f" (quedan {quedan_hoy} del tope de {config.max_diario} al día; el resto, mañana)"
         print(f"Ejecutando {len(acciones)} acción(es): {capitulos} capítulo(s) a descargar{tope}, "
               f"con pausas de {PAUSA[0]:.0f}-{PAUSA[1]:.0f} s entre uno y otro ({duracion}).")
         resultado = ejecutar(acciones, config, estado, _fuente, max_descargas,
@@ -536,8 +541,12 @@ def cmd_run(config: Config, estado: Estado, series: list[Serie], max_descargas: 
         from .avisos import resumen
         extra = [f"⚠️ Disco casi lleno: quedan {libre_gb(config.biblioteca):.1f} GB; descargas paradas"] \
             if resultado.sin_espacio else []
+        if resultado.tope_diario:
+            extra.append(f"⏸ Tope diario ({config.max_diario} caps.) alcanzado: lo pendiente sigue mañana.")
         avisar.discord(resumen(resultado.por_serie, resultado.fallidas, resultado.pendientes, extra))
 
+    if resultado.tope_diario:
+        print(f"Tope diario alcanzado ({config.max_diario} capítulos): lo pendiente sigue mañana.")
     if resultado.bloqueada:                   # después del resumen: es lo último que lees
         _apuntar_bloqueo(resultado.bloqueada, estado, avisar)
     if resultado.sin_espacio:
@@ -653,6 +662,11 @@ def _planificar_todo(series: list[Serie], estado: Estado, mostrar_info: bool, co
         if not disponibles[fuente.nombre]:
             codigo = SALIDA_FUENTE
             continue
+        completa = estado.completa_hasta(serie.clave)
+        if completa:
+            if mostrar_info:
+                print(f"\n• {serie.nombre}: terminada y completa; no se consulta hasta el {completa:%d/%m}.")
+            continue
         try:
             analisis = analizar(serie, estado, _listar(fuente, serie, config))
         except FuenteBloqueada:
@@ -667,6 +681,10 @@ def _planificar_todo(series: list[Serie], estado: Estado, mostrar_info: bool, co
         contexto = cargar_contexto(serie, config, estado) if serie.organizar != "capitulos" else Contexto()
         acciones = planificar(serie, analisis, contexto)
         planes.append((serie, acciones))
+        if (not acciones and serie.organizar != "capitulos" and contexto.publicacion
+                and contexto.publicacion.terminada and not analisis.faltan):
+            estado.marcar_completa(serie.clave, DIAS_COMPLETA)    # ni listarla durante un mes
+            estado.guardar()
         if mostrar_info:
             _mostrar(analisis, acciones, contexto, config, estado)
         else:

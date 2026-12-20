@@ -17,7 +17,7 @@ Si alguna vez no te acuerdas de algo, escribe `mangaser` y te lo recuerda.
 
 Las URL son las de MangaFire, por ejemplo `https://mangafire.to/title/w5x17-ichi-the-witch`. Para nombrar una serie vale un trozo del nombre o sus iniciales: `fairy`, `orv`, `ichi`.
 
-**`add` o `importar`?** Con `add`, el timer la baja a 20 capítulos por hora: añádela por la noche y por la mañana está en Komga. `importar` es para cuando la quieres ya; tarda lo suyo (unos 60 capítulos por hora), así que lánzalo en tmux:
+**`add` o `importar`?** Con `add`, el timer la va bajando sola: pasa cada 3 horas y baja 10 capítulos cada vez. `importar` empieza ya y va más seguido (unos 60 capítulos por hora), así que lánzalo en tmux. En los dos casos hay un **tope de 100 capítulos al día**: una serie larga tarda unos días en completarse, a propósito.
 
 ```bash
 tmux new -s importar "mangaser importar URL; read"     # salir sin pararlo: Ctrl+B y luego D
@@ -28,7 +28,7 @@ tmux new -s importar "mangaser importar URL; read"     # salir sin pararlo: Ctrl
 - **Idioma.** Si al menos el 80 % de la serie existe en español (de España o latino), va en español; lo que falte, normalmente lo último, se baja en inglés y **se cambia solo** cuando sale en español. Si no llega al 80 %, todo en inglés.
 - **Tomos.** Mientras un tomo no ha salido, sus capítulos están sueltos. Cuando sale, se juntan en el tomo y los sueltos van a la papelera. Cada tomo va entero en un solo idioma.
 - **Portadas.** Todo tomo lleva portada: la del propio capítulo si la trae; si no, la de MangaDex en español o inglés; y, si solo existe la japonesa, la japonesa. Komf puede poner por encima, en Komga, la portada oficial en inglés (ver abajo).
-- **Ritmo prudente.** Siempre hay una pausa de 30 a 60 segundos entre capítulo y capítulo. Si MangaFire nos bloquea, mangaser para en el acto, te avisa **una vez** por Discord y no vuelve a intentarlo en 12 horas. No tienes que hacer nada.
+- **Ritmo prudente.** Siempre hay una pausa de 30 a 60 segundos entre capítulo y capítulo, y como mucho 100 capítulos al día. La lista de capítulos de cada serie se consulta cada 12 horas, y las series terminadas y completas, una vez al mes. Si MangaFire nos bloquea, mangaser para en el acto, te avisa **una vez** por Discord y no vuelve a intentarlo en 12 horas. No tienes que hacer nada.
 - **Descargas comprobadas.** Si un capítulo viene roto (1 página) o es en realidad un tomo entero, se descarta y se busca otra versión.
 - **Nada se borra.** Lo que se quita va a `~/papelera-homelab/mangaser` y se vacía solo a los 30 días.
 
